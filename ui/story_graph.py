@@ -239,13 +239,14 @@ class StoryGraphPane(QWidget):
             is_diversion = arc.arc_type is ArcType.DIVERSION
             colour = diversion_colour if is_diversion else main_colour
             y = 72 + lane_index * 170
-            valid_scene_ids = [scene_id for scene_id in arc.scene_ids_in_order if scene_id in scenes]
+            # Keep the first occurrence so malformed persisted orders do not
+            # create duplicate cards or sequence edges within this lane.
+            ordered_scene_ids = list(dict.fromkeys(arc.scene_ids_in_order))
+            valid_scene_ids = [scene_id for scene_id in ordered_scene_ids if scene_id in scenes]
             self._add_lane_header(arc.arcs_id, arc.arcs_name, len(valid_scene_ids), colour, y)
             previous = None
-            for position, scene_id in enumerate(arc.scene_ids_in_order):
+            for position, scene_id in enumerate(valid_scene_ids):
                 scene = scenes.get(scene_id)
-                if scene is None:
-                    continue
                 assigned_scene_ids.add(scene_id)
                 node = self._add_node(
                     scene_id,
@@ -309,7 +310,7 @@ class StoryGraphPane(QWidget):
             sibling_count = entry_link_counts[entry_key]
             route_offset = (link_position - (sibling_count - 1) / 2) * 26
             entry = node_positions.get((source_arc.arcs_id, link.entry_scene_id))
-            diversion_scenes = destination_arc.scene_ids_in_order
+            diversion_scenes = list(dict.fromkeys(destination_arc.scene_ids_in_order))
             first = node_positions.get((destination_arc.arcs_id, diversion_scenes[0])) if diversion_scenes else None
             if entry is not None and first is not None:
                 self._add_edge(
@@ -492,16 +493,24 @@ class StoryGraphPane(QWidget):
 
     def focus_scene(self, scene_id: str) -> None:
         """Highlight every graph occurrence of a scene selected in another pane."""
-        if scene_id not in self._nodes_by_scene_id:
+        nodes = self._nodes_by_scene_id.get(scene_id)
+        if not nodes:
             return
         self._selected_scene_id = scene_id
+        # A scene may occur in multiple arcs; expose each occurrence so the
+        # synchronized highlight is never hidden by lane visibility settings.
+        for node in nodes:
+            self._lane_visible[node.arc_id] = True
+            self._collapsed_lanes.discard(node.arc_id)
+        self._apply_lane_states()
         self._syncing_selection = True
         try:
-            for nodes in self._nodes_by_scene_id.values():
-                for candidate in nodes:
+            for candidates in self._nodes_by_scene_id.values():
+                for candidate in candidates:
                     candidate.setSelected(candidate.scene_id == scene_id)
         finally:
             self._syncing_selection = False
+        self.view.centerOn(nodes[0])
 
     def _update_scene_rect(self) -> None:
         bounds = self.scene.itemsBoundingRect().adjusted(-35, -25, 45, 35)

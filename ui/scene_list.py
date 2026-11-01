@@ -158,7 +158,9 @@ class SceneListPane(QWidget):
                 arc.arcs_name,
                 accent="#bd85ff" if is_diversion else None,
             )
-            for scene_id in arc.scene_ids_in_order:
+            # A scene belongs once in each arc group, even if stored order
+            # data contains repeated IDs. Preserve its first position.
+            for scene_id in dict.fromkeys(arc.scene_ids_in_order):
                 scene = self._scenes_by_id.get(scene_id)
                 if scene is None:
                     missing = QTreeWidgetItem(group, [f"Missing scene: {scene_id}"])
