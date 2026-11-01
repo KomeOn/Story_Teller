@@ -25,6 +25,7 @@ def main() -> int:
     scene_list.scene_selected.connect(scene_editor.load_scene)
     scene_list.scene_selected.connect(story_graph.focus_scene)
     story_graph.scene_selected.connect(scene_list.select_scene)
+    story_graph.scene_selected.connect(scene_editor.load_scene)
     window.addWidget(scene_list)
     window.addWidget(scene_editor)
     window.addWidget(story_graph)
