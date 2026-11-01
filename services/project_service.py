@@ -69,8 +69,18 @@ class ProjectService:
         repository = ProjectRepository(connection)
         try:
             repository.save(project)
-        except Exception:
-            connection.close()
+        except Exception as save_error:
+            cleanup_error: Exception | None = None
+            try:
+                connection.close()
+            except Exception as close_error:
+                cleanup_error = close_error
+            try:
+                manager.database_path.unlink(missing_ok=True)
+            except OSError as file_cleanup_error:
+                cleanup_error = file_cleanup_error
+            if cleanup_error is not None:
+                raise save_error from cleanup_error
             raise
 
         self._activate(connection, repository, manager.database_path, project)
