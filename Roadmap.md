@@ -236,3 +236,16 @@ The estimates are approximate and may overlap. The overall initial prototype est
 6. Commercial validation: Interview writers and test the prototype before deciding whether to pursue a broader product launch.
 
 Current recommended next milestone: a tested Python domain prototype demonstrating that a diversion can be created, developed independently, optionally reconnected, and saved without affecting the main plot.
+
+## 18. Milestone 3 acceptance criteria — Graph and outline
+
+Milestone 3 is complete when the graph and outline meet all of the following criteria using a `StoryProject` as their source of truth:
+
+1. **Arc membership is visible:** Every scene ID listed in an arc's `scene_ids_in_order` appears exactly once in that arc's graph lane and outline group. A scene's title is display text only; identity and selection use its stable scene ID.
+2. **Unassigned scenes are not hidden:** Every project scene not assigned to an arc appears in an explicit “Unassigned scenes” outline group and an explicit unassigned area or lane in the graph. A scene assigned to multiple arcs is represented in each relevant arc while still resolving selection to the same scene ID and prose.
+3. **Arc order is preserved independently:** Within each arc, nodes appear in the order of `scene_ids_in_order`. Rendering or changing one diversion's order does not reorder or otherwise modify the main arc or another diversion.
+4. **Relationships are distinguishable:** Consecutive scenes in an arc are connected as sequence relationships. Each diversion entry is drawn from its configured main-arc entry scene to the first scene in that diversion. A configured return is drawn from the diversion's last scene to its configured main-arc return scene; when no return is configured, no return edge is drawn. Reference edges are visually distinct from both sequence and diversion links. Labels or line styles supplement color so relationship types remain identifiable without color alone.
+5. **Selection stays synchronized by ID:** Selecting a scene node in the graph selects the matching outline item and opens that same scene in the editor. Selecting a scene in the outline highlights the matching graph node and opens it in the editor. This works for duplicate scene titles and does not create a repeated-selection loop.
+6. **Empty or incomplete projects remain understandable:** An empty project displays a clear empty state in both graph and outline without raising an exception. Empty arcs remain identifiable but contain no scene nodes. Unassigned scenes remain accessible as specified above; missing or invalid scene references do not cause unrelated scenes to disappear silently.
+
+These criteria define graph and outline rendering, navigation, and selection only. Creating or editing arcs, scenes, diversion links, and their ordering through UI controls remains outside this milestone unless added to its scope explicitly.

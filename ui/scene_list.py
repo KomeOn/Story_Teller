@@ -1,4 +1,24 @@
-"""The left-hand story outline used to navigate scenes."""
+"""Project-backed outline for navigating story arcs and scenes.
+
+Arc rows follow ``StoryProject.arcs`` and each scene group follows the arc's
+``scene_ids_in_order``. Scene selection signals carry stable scene IDs, so
+duplicate titles do not make navigation ambiguous.
+
+Example::
+
+    from PySide6.QtWidgets import QApplication
+
+    from samples.sample_project import create_sample_project
+    from ui.scene_list import SceneListPane
+
+    app = QApplication([])
+    project = create_sample_project()
+    outline = SceneListPane(project)
+    outline.scene_selected.connect(print)  # Receives a scene ID.
+    outline.select_scene("scene-2")
+    outline.show()
+    app.exec()
+"""
 
 from __future__ import annotations
 
@@ -23,7 +43,13 @@ from domain.models import StoryProject
 
 
 class SceneListPane(QWidget):
-    """A searchable, hierarchical navigator for acts, chapters, and scenes."""
+    """Searchable arc and scene navigator backed by a :class:`StoryProject`.
+
+    Assigned scenes are shown under their arcs in stored order. Unassigned
+    scenes get a separate group. ``scene_selected`` emits a stable scene ID;
+    requests from other panes can use :meth:`select_scene` to reveal filtered
+    or collapsed rows.
+    """
 
     scene_selected = Signal(str)
     add_scene_requested = Signal()
@@ -32,6 +58,7 @@ class SceneListPane(QWidget):
         super().__init__(parent)
         self.project = project
         self._scenes_by_id = {scene.scenes_id: scene for scene in project.scenes}
+        self._expanded_before_search: list[tuple[QTreeWidgetItem, bool]] | None = None
         self._build_ui()
         self._populate_project()
 
@@ -122,6 +149,7 @@ class SceneListPane(QWidget):
         layout.addWidget(self.new_scene_button)
 
     def _populate_project(self) -> None:
+        """Build arc groups and ordered scene rows from the supplied project."""
         selected = None
         for arc in self.project.arcs:
             is_diversion = arc.arc_type.name == "DIVERSION"
@@ -131,14 +159,23 @@ class SceneListPane(QWidget):
                 accent="#bd85ff" if is_diversion else None,
             )
             for scene_id in arc.scene_ids_in_order:
-                scene = self._scenes_by_id[scene_id]
+                scene = self._scenes_by_id.get(scene_id)
+                if scene is None:
+                    missing = QTreeWidgetItem(group, [f"Missing scene: {scene_id}"])
+                    missing.setData(0, Qt.ItemDataRole.UserRole, "missing")
+                    missing.setFlags(missing.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+                    missing.setForeground(0, QColor("#e0a56b"))
+                    continue
                 item = self._add_scene(group, scene.scenes_id, scene.scenes_name, scene.scenes_description)
                 if selected is None:
                     selected = item
 
         # Keep project scenes visible even if they have not been placed in an arc.
         assigned_ids = {
-            scene_id for arc in self.project.arcs for scene_id in arc.scene_ids_in_order
+            scene_id
+            for arc in self.project.arcs
+            for scene_id in arc.scene_ids_in_order
+            if scene_id in self._scenes_by_id
         }
         unassigned = [scene for scene in self.project.scenes if scene.scenes_id not in assigned_ids]
         if unassigned:
@@ -151,6 +188,11 @@ class SceneListPane(QWidget):
         self.tree.expandAll()
         if selected is not None:
             self.tree.setCurrentItem(selected)
+        elif not self.project.scenes:
+            empty = QTreeWidgetItem(self.tree, ["No scenes yet"])
+            empty.setData(0, Qt.ItemDataRole.UserRole, "empty")
+            empty.setFlags(empty.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+            empty.setForeground(0, QColor("#8e98a7"))
 
     def _add_group(
         self, parent: QTreeWidget | QTreeWidgetItem, title: str, accent: str | None = None
@@ -168,6 +210,7 @@ class SceneListPane(QWidget):
     ) -> QTreeWidgetItem:
         item = QTreeWidgetItem(parent, [title])
         item.setData(0, Qt.ItemDataRole.UserRole, scene_id)
+        item.setData(0, Qt.ItemDataRole.UserRole + 1, summary)
         item.setToolTip(0, summary)
         return item
 
@@ -178,33 +221,67 @@ class SceneListPane(QWidget):
         return font
 
     def _filter_items(self, query: str) -> None:
+        """Filter rows by scene title or description while retaining expansion state."""
         query = query.strip().casefold()
+        if query and self._expanded_before_search is None:
+            self._expanded_before_search = self._capture_expansion_state()
         for index in range(self.tree.topLevelItemCount()):
             self._filter_branch(self.tree.topLevelItem(index), query)
+        if not query and self._expanded_before_search is not None:
+            for item, was_expanded in self._expanded_before_search:
+                item.setExpanded(was_expanded)
+            self._expanded_before_search = None
+
+    def _capture_expansion_state(self) -> list[tuple[QTreeWidgetItem, bool]]:
+        state = []
+        pending = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+        while pending:
+            item = pending.pop()
+            if item.childCount():
+                state.append((item, item.isExpanded()))
+            pending.extend(item.child(i) for i in range(item.childCount()))
+        return state
 
     def _filter_branch(self, item: QTreeWidgetItem, query: str) -> bool:
-        own_match = query in item.text(0).casefold()
+        scene_id = item.data(0, Qt.ItemDataRole.UserRole)
+        is_scene = scene_id in self._scenes_by_id
+        summary = item.data(0, Qt.ItemDataRole.UserRole + 1) or ""
+        own_match = is_scene and (
+            query in item.text(0).casefold() or query in summary.casefold()
+        )
         child_match = False
         for index in range(item.childCount()):
             child_match = self._filter_branch(item.child(index), query) or child_match
-        visible = own_match or child_match or not query
+        visible = (own_match if is_scene else child_match) or not query
         item.setHidden(not visible)
         if query and child_match:
             item.setExpanded(True)
         return own_match or child_match
 
     def _emit_selected_scene(self) -> None:
+        """Emit the stable ID of the selected scene row, if one is selected."""
         item = self.tree.currentItem()
         if item and item.data(0, Qt.ItemDataRole.UserRole) in self._scenes_by_id:
             self.scene_selected.emit(item.data(0, Qt.ItemDataRole.UserRole))
 
     def select_scene(self, scene_id: str) -> None:
-        """Select a scene requested by another pane, such as the graph canvas."""
+        """Reveal and select a scene requested by another pane, such as the graph."""
+        if self.search.text():
+            self.search.clear()
+
         pending = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
         while pending:
             item = pending.pop()
             if item.data(0, Qt.ItemDataRole.UserRole) == scene_id:
+                ancestors = []
+                parent = item.parent()
+                while parent is not None:
+                    ancestors.append(parent)
+                    parent = parent.parent()
+                for ancestor in reversed(ancestors):
+                    ancestor.setExpanded(True)
                 self.tree.setCurrentItem(item)
+                self.tree.scrollToItem(item, QAbstractItemView.ScrollHint.PositionAtCenter)
                 return
             pending.extend(item.child(i) for i in range(item.childCount()))
 

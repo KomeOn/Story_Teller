@@ -1,16 +1,41 @@
-"""Interactive narrative-map pane built with Qt's Graphics View framework."""
+"""Interactive graph view of a project's arcs, scenes, and relationships.
+
+Arc order and typed relationships are read from ``StoryProject``; rendering
+does not rewrite the project model. Graph selection emits a stable scene ID,
+which lets an outline or editor pane open the same scene.
+
+Example::
+
+    from PySide6.QtWidgets import QApplication
+
+    from samples.sample_project import create_sample_project
+    from ui.story_graph import StoryGraphPane
+
+    app = QApplication([])
+    project = create_sample_project()
+    graph = StoryGraphPane(project)
+    graph.scene_selected.connect(print)  # Receives the clicked scene ID.
+    graph.fit_graph()
+    graph.show()
+    app.exec()
+"""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from math import atan2, cos, sin
+
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QAction, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
+    QGraphicsItem,
     QGraphicsObject,
     QGraphicsPathItem,
+    QGraphicsPolygonItem,
     QGraphicsScene,
     QGraphicsView,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -19,21 +44,35 @@ from domain.models import ArcType, EdgeType, StoryProject
 
 
 class StoryNode(QGraphicsObject):
-    """A selectable card representing a scene in the story graph."""
+    """Selectable visual occurrence of a scene in one arc lane.
+
+    ``scene_id`` identifies the underlying scene; ``arc_id`` identifies this
+    occurrence's lane. The same scene ID may therefore appear in more than one
+    lane while still emitting the same selection signal.
+    """
 
     selected_in_graph = Signal(str)
 
-    WIDTH = 178
-    HEIGHT = 78
+    WIDTH = 210
+    HEIGHT = 106
 
-    def __init__(self, title: str, subtitle: str, colour: str = "#397fd4") -> None:
+    def __init__(
+        self,
+        scene_id: str,
+        arc_id: str,
+        title: str,
+        subtitle: str,
+        colour: str = "#397fd4",
+    ) -> None:
         super().__init__()
+        self.scene_id = scene_id
+        self.arc_id = arc_id
         self.title = title
         self.subtitle = subtitle
         self.colour = QColor(colour)
         self.setFlag(QGraphicsObject.GraphicsItemFlag.ItemIsSelectable)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(f"Open scene: {title}")
+        self.setToolTip(f"{title}\n\n{subtitle}" if subtitle else title)
 
     def boundingRect(self) -> QRectF:
         return QRectF(0, 0, self.WIDTH, self.HEIGHT)
@@ -56,17 +95,31 @@ class StoryNode(QGraphicsObject):
         title_font.setBold(True)
         painter.setFont(title_font)
         painter.setPen(QColor("#edf3fb"))
-        painter.drawText(QRectF(16, 13, self.WIDTH - 27, 25), Qt.AlignmentFlag.AlignLeft, self.title)
+        title_rect = QRectF(16, 8, self.WIDTH - 27, 48)
+        painter.drawText(
+            title_rect,
+            Qt.AlignmentFlag.AlignLeft
+            | Qt.AlignmentFlag.AlignVCenter
+            | Qt.TextFlag.TextWordWrap,
+            self.title,
+        )
 
-        subtitle_font = QFont()
-        subtitle_font.setPointSize(8)
-        painter.setFont(subtitle_font)
+        context_font = QFont()
+        context_font.setPointSize(8)
+        painter.setFont(context_font)
         painter.setPen(QColor("#a4b1c1"))
-        painter.drawText(QRectF(16, 43, self.WIDTH - 27, 18), Qt.AlignmentFlag.AlignLeft, self.subtitle)
+        context_rect = QRectF(16, 61, self.WIDTH - 27, 36)
+        painter.drawText(
+            context_rect,
+            Qt.AlignmentFlag.AlignLeft
+            | Qt.AlignmentFlag.AlignTop
+            | Qt.TextFlag.TextWordWrap,
+            self.subtitle,
+        )
 
     def itemChange(self, change, value):
         if change == QGraphicsObject.GraphicsItemChange.ItemSelectedHasChanged and value:
-            self.selected_in_graph.emit(self.title)
+            self.selected_in_graph.emit(self.scene_id)
         return super().itemChange(change, value)
 
 
@@ -83,16 +136,33 @@ class NarrativeGraphView(QGraphicsView):
 
 
 class StoryGraphPane(QWidget):
-    """A scene graph rendered from the supplied story project."""
+    """Render a StoryProject as navigable arc lanes and typed links.
+
+    Main and diversion arc orders are independent. Diversion links and
+    references are drawn separately from each arc's implied sequence. The
+    ``Arcs`` menu controls lane visibility and collapse without changing the
+    underlying project.
+    """
 
     scene_selected = Signal(str)
+    UNASSIGNED_LANE_ID = "__unassigned_lane__"
 
     def __init__(self, project: StoryProject, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.project = project
-        self._nodes: dict[str, StoryNode] = {}
+        # A scene can appear in more than one arc. Keep every visual occurrence
+        # under the same stable scene ID so selection still targets one scene.
+        self._nodes_by_scene_id: dict[str, list[StoryNode]] = {}
+        self._syncing_selection = False
+        self._selected_scene_id: str | None = None
+        self._lane_headers: dict[str, QGraphicsItem] = {}
+        self._lane_items: dict[str, list[QGraphicsItem]] = {}
+        self._lane_names: dict[str, str] = {}
+        self._lane_visible: dict[str, bool] = {}
+        self._collapsed_lanes: set[str] = set()
+        self._relationship_items: list[tuple[QGraphicsItem, tuple[str, ...]]] = []
         self._build_ui()
-        self._build_sample_graph()
+        self._build_graph()
 
     def _build_ui(self) -> None:
         self.setObjectName("storyGraphPane")
@@ -129,7 +199,19 @@ class StoryGraphPane(QWidget):
         self.fit_button.setToolTip("Fit the complete story map")
         self.fit_button.clicked.connect(self.fit_graph)
         header.addWidget(self.fit_button)
+        self.lanes_button = QToolButton()
+        self.lanes_button.setText("Arcs ▾")
+        self.lanes_button.setToolTip("Show, hide, or collapse story arcs")
+        self.lanes_button.clicked.connect(self._show_lane_menu)
+        header.addWidget(self.lanes_button)
         layout.addLayout(header)
+
+        relationship_legend = QLabel(
+            "Solid: sequence   ·   Dashed: diverges   ·   Dash-dot: returns   ·   Dotted: references"
+        )
+        relationship_legend.setObjectName("graphMeta")
+        relationship_legend.setWordWrap(True)
+        layout.addWidget(relationship_legend)
 
         self.scene = QGraphicsScene(self)
         self.scene.setSceneRect(-30, -50, 1370, 500)
@@ -141,115 +223,373 @@ class StoryGraphPane(QWidget):
         self.view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         layout.addWidget(self.view, stretch=1)
 
-    def _build_sample_graph(self) -> None:
-        """Lay out each arc independently and draw its narrative links."""
+    def _build_graph(self) -> None:
+        """Render each arc in its own lane, preserving its stored scene order."""
         main_colour = "#397fd4"
         diversion_colour = "#a66be8"
         scenes = {scene.scenes_id: scene for scene in self.project.scenes}
         arcs_by_id = {arc.arcs_id: arc for arc in self.project.arcs}
         node_positions: dict[tuple[str, str], StoryNode] = {}
+        main_arcs = [arc for arc in self.project.arcs if arc.arc_type is ArcType.MAIN]
         diversion_arcs = [arc for arc in self.project.arcs if arc.arc_type is ArcType.DIVERSION]
+        ordered_arcs = main_arcs + diversion_arcs
+        assigned_scene_ids: set[str] = set()
 
-        for arc in self.project.arcs:
+        for lane_index, arc in enumerate(ordered_arcs):
             is_diversion = arc.arc_type is ArcType.DIVERSION
             colour = diversion_colour if is_diversion else main_colour
-            lane = diversion_arcs.index(arc) + 1 if is_diversion else 0
-            y = 65 + lane * 170
+            y = 72 + lane_index * 170
+            valid_scene_ids = [scene_id for scene_id in arc.scene_ids_in_order if scene_id in scenes]
+            self._add_lane_header(arc.arcs_id, arc.arcs_name, len(valid_scene_ids), colour, y)
             previous = None
             for position, scene_id in enumerate(arc.scene_ids_in_order):
                 scene = scenes.get(scene_id)
                 if scene is None:
                     continue
+                assigned_scene_ids.add(scene_id)
                 node = self._add_node(
                     scene_id,
+                    arc.arcs_id,
                     scene.scenes_name,
-                    arc.arcs_name,
+                    scene.scenes_description or arc.arcs_name,
                     position * 230,
                     y,
                     colour,
                 )
                 node_positions[(arc.arcs_id, scene_id)] = node
-                self._nodes.setdefault(scene_id, node)
                 if previous is not None:
-                    self._add_edge(previous, node, colour)
+                    self._add_edge(previous, node, colour, "", "sequence")
                 previous = node
+            if not valid_scene_ids:
+                empty_label = self.scene.addText("No scenes in this arc")
+                empty_label.setDefaultTextColor(QColor("#8e98a7"))
+                empty_label.setPos(0, y + 18)
+                empty_label.setZValue(1)
+                self._register_lane_item(arc.arcs_id, empty_label)
+
+        unassigned_scenes = [
+            scene for scene in self.project.scenes
+            if scene.scenes_id not in assigned_scene_ids
+        ]
+        if unassigned_scenes:
+            lane_index = len(ordered_arcs)
+            y = 72 + lane_index * 170
+            self._add_lane_header(
+                self.UNASSIGNED_LANE_ID,
+                "Unassigned scenes",
+                len(unassigned_scenes),
+                "#aeb8c6",
+                y,
+            )
+            for position, scene in enumerate(unassigned_scenes):
+                self._add_node(
+                    scene.scenes_id,
+                    self.UNASSIGNED_LANE_ID,
+                    scene.scenes_name,
+                    scene.scenes_description,
+                    position * 230,
+                    y,
+                    "#8e98a7",
+                )
+
+        entry_link_counts: dict[tuple[str, str], int] = {}
+        for link in self.project.diversion_links:
+            key = (link.source_arc_id, link.entry_scene_id)
+            entry_link_counts[key] = entry_link_counts.get(key, 0) + 1
+        entry_link_positions: dict[tuple[str, str], int] = {}
 
         for link in self.project.diversion_links:
             source_arc = arcs_by_id.get(link.source_arc_id)
             destination_arc = arcs_by_id.get(link.destination_arc_id)
             if source_arc is None or destination_arc is None:
                 continue
+            entry_key = (link.source_arc_id, link.entry_scene_id)
+            link_position = entry_link_positions.get(entry_key, 0)
+            entry_link_positions[entry_key] = link_position + 1
+            sibling_count = entry_link_counts[entry_key]
+            route_offset = (link_position - (sibling_count - 1) / 2) * 26
             entry = node_positions.get((source_arc.arcs_id, link.entry_scene_id))
             diversion_scenes = destination_arc.scene_ids_in_order
             first = node_positions.get((destination_arc.arcs_id, diversion_scenes[0])) if diversion_scenes else None
             if entry is not None and first is not None:
-                self._add_edge(entry, first, diversion_colour, "diverts")
+                self._add_edge(
+                    entry,
+                    first,
+                    diversion_colour,
+                    "diverges",
+                    "diverges",
+                    route_offset,
+                )
             if link.return_scene_id and diversion_scenes:
                 last = node_positions.get((destination_arc.arcs_id, diversion_scenes[-1]))
                 target = node_positions.get((source_arc.arcs_id, link.return_scene_id))
                 if last is not None and target is not None:
-                    self._add_edge(last, target, diversion_colour, "returns")
+                    self._add_edge(
+                        last,
+                        target,
+                        "#d39cff",
+                        "returns",
+                        "returns",
+                        route_offset,
+                    )
 
         for edge in self.project.edges:
             if edge.edge_type is not EdgeType.REFERENCES:
                 continue
-            source = self._nodes.get(edge.edge_from)
-            target = self._nodes.get(edge.edge_to)
+            source = self._first_node_for(edge.edge_from)
+            target = self._first_node_for(edge.edge_to)
             if source is not None and target is not None:
-                self._add_edge(source, target, "#7e8999", "references")
+                self._add_edge(source, target, "#aeb8c6", "references", "references")
 
+        if not self.project.scenes and not ordered_arcs:
+            empty_label = self.scene.addText("No scenes yet")
+            empty_label.setDefaultTextColor(QColor("#8e98a7"))
+            empty_label.setPos(0, 0)
+            empty_label.setZValue(1)
+        self._apply_lane_states()
+        self._update_scene_rect()
         self.fit_graph()
 
     def _add_node(
-        self, scene_id: str, title: str, subtitle: str, x: int, y: int, colour: str
+        self,
+        scene_id: str,
+        arc_id: str,
+        title: str,
+        subtitle: str,
+        x: int,
+        y: int,
+        colour: str,
     ) -> StoryNode:
-        node = StoryNode(title, subtitle, colour)
+        node = StoryNode(scene_id, arc_id, title, subtitle, colour)
         node.setPos(x, y)
-        node.selected_in_graph.connect(lambda _title, value=scene_id: self.scene_selected.emit(value))
+        node.selected_in_graph.connect(self._on_node_selected)
         self.scene.addItem(node)
-        self._nodes[title] = node
+        self._nodes_by_scene_id.setdefault(scene_id, []).append(node)
+        self._register_lane_item(arc_id, node)
         return node
 
-    def _add_edge(self, start: StoryNode, end: StoryNode, colour: str, label: str = "") -> None:
-        start_point = start.pos() + start.boundingRect().center()
-        end_point = end.pos() + end.boundingRect().center()
-        path = QPainterPath(start_point)
-        control_x = (start_point.x() + end_point.x()) / 2
-        path.cubicTo(
-            control_x,
-            start_point.y(),
-            control_x,
-            end_point.y(),
-            end_point.x(),
-            end_point.y(),
-        )
+    def _add_lane_header(self, lane_id: str, name: str, scene_count: int, colour: str, y: int) -> None:
+        header = self.scene.addText(f"{name}  ·  {scene_count} scene{'s' if scene_count != 1 else ''}")
+        header.setDefaultTextColor(QColor(colour))
+        font = QFont()
+        font.setPointSize(9)
+        font.setBold(True)
+        header.setFont(font)
+        header.setPos(0, y - 35)
+        header.setZValue(1)
+        self._lane_headers[lane_id] = header
+        self._lane_names[lane_id] = name
+        self._lane_visible[lane_id] = True
+        self._lane_items.setdefault(lane_id, [])
 
+    def _register_lane_item(self, lane_id: str, item: QGraphicsItem) -> None:
+        self._lane_items.setdefault(lane_id, []).append(item)
+
+    def _register_relationship_item(self, item: QGraphicsItem, start: StoryNode, end: StoryNode) -> None:
+        lane_ids = tuple(dict.fromkeys((start.arc_id, end.arc_id)))
+        self._relationship_items.append((item, lane_ids))
+
+    def _on_node_selected(self, scene_id: str) -> None:
+        self._selected_scene_id = scene_id
+        if not self._syncing_selection:
+            self.scene_selected.emit(scene_id)
+
+    def _first_node_for(self, scene_id: str) -> StoryNode | None:
+        nodes = self._nodes_by_scene_id.get(scene_id)
+        return nodes[0] if nodes else None
+
+    def _add_edge(
+        self,
+        start: StoryNode,
+        end: StoryNode,
+        colour: str,
+        label: str,
+        relationship: str,
+        route_offset: float = 0,
+    ) -> None:
+        """Draw a labeled relationship from the edge of one card to another."""
+        start_rect = start.mapRectToScene(start.boundingRect())
+        end_rect = end.mapRectToScene(end.boundingRect())
+        same_lane = abs(start_rect.center().y() - end_rect.center().y()) < 1
+
+        if relationship == "sequence" or (relationship == "references" and same_lane):
+            if end_rect.center().x() >= start_rect.center().x():
+                start_point = QPointF(start_rect.right(), start_rect.center().y())
+                end_point = QPointF(end_rect.left(), end_rect.center().y())
+                direction = 1
+            else:
+                start_point = QPointF(start_rect.left(), start_rect.center().y())
+                end_point = QPointF(end_rect.right(), end_rect.center().y())
+                direction = -1
+            control_offset = max(24, abs(end_point.x() - start_point.x()) * 0.45)
+            control_one = QPointF(start_point.x() + direction * control_offset, start_point.y())
+            control_two = QPointF(end_point.x() - direction * control_offset, end_point.y())
+        elif end_rect.center().y() > start_rect.center().y():
+            start_point = QPointF(start_rect.center().x(), start_rect.bottom())
+            end_point = QPointF(end_rect.center().x(), end_rect.top())
+            middle_y = (start_point.y() + end_point.y()) / 2
+            control_one = QPointF(start_point.x() + route_offset, middle_y)
+            control_two = QPointF(end_point.x() + route_offset, middle_y)
+        else:
+            start_point = QPointF(start_rect.center().x(), start_rect.top())
+            end_point = QPointF(end_rect.center().x(), end_rect.bottom())
+            middle_y = (start_point.y() + end_point.y()) / 2
+            control_one = QPointF(start_point.x() + route_offset, middle_y)
+            control_two = QPointF(end_point.x() + route_offset, middle_y)
+
+        path = QPainterPath(start_point)
+        path.cubicTo(control_one, control_two, end_point)
         edge = QGraphicsPathItem(path)
         pen = QPen(QColor(colour), 2)
-        pen.setStyle(Qt.PenStyle.DashLine if label else Qt.PenStyle.SolidLine)
+        line_styles = {
+            "sequence": Qt.PenStyle.SolidLine,
+            "diverges": Qt.PenStyle.DashLine,
+            "returns": Qt.PenStyle.DashDotLine,
+            "references": Qt.PenStyle.DotLine,
+        }
+        pen.setStyle(line_styles[relationship])
         edge.setPen(pen)
         edge.setZValue(-1)
         self.scene.addItem(edge)
+        self._register_relationship_item(edge, start, end)
+
+        tangent_x = end_point.x() - control_two.x()
+        tangent_y = end_point.y() - control_two.y()
+        tangent_angle = atan2(tangent_y, tangent_x)
+        arrow_length = 9
+        arrow_half_width = 4
+        base_x = end_point.x() - arrow_length * cos(tangent_angle)
+        base_y = end_point.y() - arrow_length * sin(tangent_angle)
+        perpendicular_x = arrow_half_width * sin(tangent_angle)
+        perpendicular_y = -arrow_half_width * cos(tangent_angle)
+        arrow = QGraphicsPolygonItem(
+            QPolygonF(
+                [
+                    end_point,
+                    QPointF(base_x + perpendicular_x, base_y + perpendicular_y),
+                    QPointF(base_x - perpendicular_x, base_y - perpendicular_y),
+                ]
+            )
+        )
+        arrow.setBrush(QColor(colour))
+        arrow.setPen(QPen(Qt.PenStyle.NoPen))
+        arrow.setZValue(-1)
+        self.scene.addItem(arrow)
+        self._register_relationship_item(arrow, start, end)
 
         if label:
             text = self.scene.addText(label)
             text.setDefaultTextColor(QColor(colour))
             font = QFont()
-            font.setPointSize(8)
+            font.setPointSize(7)
             font.setItalic(True)
             text.setFont(font)
-            text.setPos(control_x - 30, (start_point.y() + end_point.y()) / 2 - 16)
+            label_bounds = text.boundingRect()
+            label_point = path.pointAtPercent(0.5)
+            text.setPos(label_point.x() - label_bounds.width() / 2, label_point.y() - label_bounds.height() - 2)
             text.setZValue(0)
+            self._register_relationship_item(text, start, end)
 
-    def focus_scene(self, title: str) -> None:
-        """Highlight a scene selected from the outline without moving the viewport."""
-        node = self._nodes.get(title)
-        if not node:
+    def focus_scene(self, scene_id: str) -> None:
+        """Highlight every graph occurrence of a scene selected in another pane."""
+        if scene_id not in self._nodes_by_scene_id:
             return
-        self.scene.blockSignals(True)
-        for candidate in self._nodes.values():
-            candidate.setSelected(candidate is node)
-        self.scene.blockSignals(False)
+        self._selected_scene_id = scene_id
+        self._syncing_selection = True
+        try:
+            for nodes in self._nodes_by_scene_id.values():
+                for candidate in nodes:
+                    candidate.setSelected(candidate.scene_id == scene_id)
+        finally:
+            self._syncing_selection = False
+
+    def _update_scene_rect(self) -> None:
+        bounds = self.scene.itemsBoundingRect().adjusted(-35, -25, 45, 35)
+        self.scene.setSceneRect(bounds)
+
+    def _show_lane_menu(self) -> None:
+        menu = QMenu(self)
+        collapse_all = QAction("Collapse all arcs", self)
+        collapse_all.triggered.connect(lambda: self._set_all_lanes_collapsed(True))
+        menu.addAction(collapse_all)
+        expand_all = QAction("Expand all arcs", self)
+        expand_all.triggered.connect(lambda: self._set_all_lanes_collapsed(False))
+        menu.addAction(expand_all)
+        menu.addSeparator()
+
+        for lane_id, lane_name in self._lane_names.items():
+            lane_menu = menu.addMenu(lane_name)
+
+            visible_action = lane_menu.addAction("Visible")
+            visible_action.setCheckable(True)
+            visible_action.setChecked(self._lane_visible.get(lane_id, True))
+            visible_action.toggled.connect(
+                lambda visible, key=lane_id: self._set_lane_visible(key, visible)
+            )
+
+            expanded_action = lane_menu.addAction("Expanded")
+            expanded_action.setCheckable(True)
+            expanded_action.setChecked(lane_id not in self._collapsed_lanes)
+            expanded_action.toggled.connect(
+                lambda expanded, key=lane_id: self._set_lane_collapsed(key, not expanded)
+            )
+
+        menu.exec(self.lanes_button.mapToGlobal(self.lanes_button.rect().bottomLeft()))
+
+    def _set_all_lanes_collapsed(self, collapsed: bool) -> None:
+        self._collapsed_lanes = set(self._lane_names) if collapsed else set()
+        self._apply_lane_states()
+        self._refit_visible_graph()
+
+    def _set_lane_visible(self, lane_id: str, visible: bool) -> None:
+        self._lane_visible[lane_id] = visible
+        self._apply_lane_states()
+        self._refit_visible_graph()
+
+    def _set_lane_collapsed(self, lane_id: str, collapsed: bool) -> None:
+        if collapsed:
+            self._collapsed_lanes.add(lane_id)
+        else:
+            self._collapsed_lanes.discard(lane_id)
+        self._apply_lane_states()
+        self._refit_visible_graph()
+
+    def _apply_lane_states(self) -> None:
+        for lane_id, header in self._lane_headers.items():
+            visible = self._lane_visible.get(lane_id, True)
+            header.setVisible(visible)
+            lane_expanded = visible and lane_id not in self._collapsed_lanes
+            for item in self._lane_items.get(lane_id, []):
+                item.setVisible(lane_expanded)
+
+        for item, lane_ids in self._relationship_items:
+            should_show = all(
+                self._lane_visible.get(lane_id, True)
+                and lane_id not in self._collapsed_lanes
+                for lane_id in lane_ids
+            )
+            item.setVisible(should_show)
+
+        if self._selected_scene_id in self._nodes_by_scene_id:
+            self._syncing_selection = True
+            try:
+                for scene_id, nodes in self._nodes_by_scene_id.items():
+                    for node in nodes:
+                        node.setSelected(scene_id == self._selected_scene_id)
+            finally:
+                self._syncing_selection = False
+
+    def _refit_visible_graph(self) -> None:
+        self._update_scene_rect()
+        self.fit_graph()
 
     def fit_graph(self) -> None:
-        self.view.fitInView(self.scene.itemsBoundingRect().adjusted(-45, -35, 45, 35), Qt.AspectRatioMode.KeepAspectRatio)
+        """Fit currently visible graph items in the view without changing selection."""
+        bounds = QRectF()
+        for item in self.scene.items():
+            if not item.isVisible():
+                continue
+            item_bounds = item.sceneBoundingRect()
+            bounds = item_bounds if bounds.isNull() else bounds.united(item_bounds)
+        if not bounds.isNull():
+            self.view.fitInView(bounds.adjusted(-45, -35, 45, 35), Qt.AspectRatioMode.KeepAspectRatio)

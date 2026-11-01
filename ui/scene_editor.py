@@ -1,4 +1,23 @@
-"""The centre pane for drafting an individual story scene."""
+"""Prose editor pane for one scene in a StoryProject.
+
+The pane is initialized with the project, then navigated with stable scene IDs.
+It keeps draft text in memory for the lifetime of the widget and emits
+``scene_changed(scene_id, prose)`` when the active draft is saved.
+
+Example::
+
+    from PySide6.QtWidgets import QApplication
+
+    from samples.sample_project import create_sample_project
+    from ui.scene_editor import SceneEditorPane
+
+    app = QApplication([])
+    project = create_sample_project()
+    editor = SceneEditorPane(project)
+    editor.load_scene("scene-1")  # IDs, rather than scene titles, select scenes.
+    editor.show()
+    app.exec()
+"""
 
 from __future__ import annotations
 
@@ -20,10 +39,11 @@ from domain.models import StoryProject
 
 
 class SceneEditorPane(QWidget):
-    """Drafting controls and prose content for the selected scene.
+    """Drafting controls and prose content for the selected project scene.
 
-    This prototype displays prose from the supplied project and keeps edits in
-    memory for the current application session.
+    The editor indexes scenes by stable ID. Text changes stay in this widget's
+    in-memory draft map and are emitted through :attr:`scene_changed` when a
+    draft is saved; persistence is managed outside this pane.
     """
 
     scene_changed = Signal(str, str)
@@ -130,6 +150,8 @@ class SceneEditorPane(QWidget):
         scene = self._scenes_by_id.get(scene_id)
         if scene is None:
             return
+        if scene_id == self._active_scene:
+            return
         self._save_current_draft()
         self._active_scene = scene_id
         self.breadcrumb.setText(scene.scenes_description)
@@ -141,6 +163,7 @@ class SceneEditorPane(QWidget):
         self.save_state.setText("Saved locally")
 
     def editor_focus(self) -> None:
+        """Move keyboard focus to the prose editor."""
         self.editor.setFocus()
 
     def _on_text_changed(self) -> None:
