@@ -7,7 +7,6 @@ import re
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QFont, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
-    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -17,39 +16,26 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from domain.models import StoryProject
 
 
 class SceneEditorPane(QWidget):
     """Drafting controls and prose content for the selected scene.
 
-    Content is intentionally held in memory for this UI slice. Persistence will
-    move it into the story repository without changing the pane's interface.
+    This prototype displays prose from the supplied project and keeps edits in
+    memory for the current application session.
     """
 
     scene_changed = Signal(str, str)
 
-    SAMPLE_CONTENT = {
-        "Mira stays behind": (
-            "The bells began before the smoke reached the eastern wall.\n\n"
-            "Mira watched the last of the river boats pull away, then stepped back "
-            "from the quay. Someone had to remain inside the city long enough to find "
-            "out why the gates had opened.\n\n"
-            "\"Go,\" she said. \"I will find you.\""
-        ),
-        "Under the old city": (
-            "The tunnels remembered every flood the city had survived. Mira followed "
-            "the old watermarks downward, keeping one hand against the cold stone."
-        ),
-        "The enemy's map": (
-            "The map was not a map of streets. It was a map of absences: gates left "
-            "unguarded, wells poisoned, and a road through the marsh no one had used in years."
-        ),
-    }
-
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, project: StoryProject, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.project = project
+        self._scenes_by_id = {scene.scenes_id: scene for scene in project.scenes}
         self._active_scene = ""
-        self._drafts: dict[str, str] = dict(self.SAMPLE_CONTENT)
+        self._drafts = {
+            scene.scenes_id: scene.scenes_prose for scene in project.scenes
+        }
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -89,10 +75,6 @@ class SceneEditorPane(QWidget):
         self.breadcrumb.setObjectName("breadcrumb")
         top_row.addWidget(self.breadcrumb)
         top_row.addStretch()
-        self.status = QComboBox()
-        self.status.addItems(["Planned", "Draft", "Revised"])
-        self.status.setToolTip("Scene status")
-        top_row.addWidget(self.status)
         layout.addLayout(top_row)
 
         self.title = QLineEdit()
@@ -143,15 +125,17 @@ class SceneEditorPane(QWidget):
         button.clicked.connect(handler)
         layout.addWidget(button)
 
-    def load_scene(self, title: str) -> None:
+    def load_scene(self, scene_id: str) -> None:
         """Show the requested scene while retaining unsaved UI-only drafts."""
+        scene = self._scenes_by_id.get(scene_id)
+        if scene is None:
+            return
         self._save_current_draft()
-        self._active_scene = title
-        self.breadcrumb.setText(self._breadcrumb_for(title))
-        self.title.setText(title)
-        self.status.setCurrentText(self._status_for(title))
+        self._active_scene = scene_id
+        self.breadcrumb.setText(scene.scenes_description)
+        self.title.setText(scene.scenes_name)
         self.editor.blockSignals(True)
-        self.editor.setPlainText(self._drafts.get(title, ""))
+        self.editor.setPlainText(self._drafts.get(scene_id, ""))
         self.editor.blockSignals(False)
         self._update_word_count()
         self.save_state.setText("Saved locally")
@@ -194,18 +178,3 @@ class SceneEditorPane(QWidget):
         fmt.setFontWeight(QFont.Weight.Bold)
         cursor.mergeCharFormat(fmt)
 
-    @staticmethod
-    def _breadcrumb_for(title: str) -> str:
-        if title in {"Under the old city", "The enemy's map"}:
-            return "Mira's diversion  /  Parallel arc"
-        if title == "Mira returns":
-            return "Act II  /  Chapter 8"
-        return "Act I  /  Chapter 2"
-
-    @staticmethod
-    def _status_for(title: str) -> str:
-        if title == "The enemy's map":
-            return "Revised"
-        if title in {"The northern gate", "Across the river", "Mira returns"}:
-            return "Planned"
-        return "Draft"

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QColor, QIcon
+from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
@@ -21,15 +19,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-
-
-@dataclass(frozen=True)
-class Scene:
-    """Temporary UI data until the project repository is introduced."""
-
-    title: str
-    summary: str
-    status: str = "planned"
+from domain.models import StoryProject
 
 
 class SceneListPane(QWidget):
@@ -38,16 +28,12 @@ class SceneListPane(QWidget):
     scene_selected = Signal(str)
     add_scene_requested = Signal()
 
-    STATUS_COLOURS = {
-        "planned": "#8e98a7",
-        "draft": "#4f9cf9",
-        "revised": "#36b37e",
-    }
-
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, project: StoryProject, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.project = project
+        self._scenes_by_id = {scene.scenes_id: scene for scene in project.scenes}
         self._build_ui()
-        self._populate_sample_story()
+        self._populate_project()
 
     def _build_ui(self) -> None:
         self.setObjectName("sceneListPane")
@@ -89,10 +75,10 @@ class SceneListPane(QWidget):
         header = QHBoxLayout()
         title_box = QVBoxLayout()
         title_box.setSpacing(2)
-        title = QLabel("The Ashen City")
+        title = QLabel(self.project.project_name)
         title.setObjectName("projectTitle")
         title_box.addWidget(title)
-        meta = QLabel("8 scenes  ·  2 chapters")
+        meta = QLabel(f"{len(self.project.scenes)} scenes  ·  {len(self.project.arcs)} arcs")
         meta.setObjectName("projectMeta")
         title_box.addWidget(meta)
         header.addLayout(title_box)
@@ -135,26 +121,36 @@ class SceneListPane(QWidget):
         self.new_scene_button.clicked.connect(self.add_scene_requested.emit)
         layout.addWidget(self.new_scene_button)
 
-    def _populate_sample_story(self) -> None:
-        opening = self._add_group(self.tree, "ACT I  ·  THE FALL")
-        chapter_one = self._add_group(opening, "Chapter 1  ·  Smoke over Aster")
-        self._add_scene(chapter_one, Scene("The city is attacked", "Draft · 842 words", "draft"))
-        self._add_scene(chapter_one, Scene("The northern gate", "Planned", "planned"))
+    def _populate_project(self) -> None:
+        selected = None
+        for arc in self.project.arcs:
+            is_diversion = arc.arc_type.name == "DIVERSION"
+            group = self._add_group(
+                self.tree,
+                arc.arcs_name,
+                accent="#bd85ff" if is_diversion else None,
+            )
+            for scene_id in arc.scene_ids_in_order:
+                scene = self._scenes_by_id[scene_id]
+                item = self._add_scene(group, scene.scenes_id, scene.scenes_name, scene.scenes_description)
+                if selected is None:
+                    selected = item
 
-        chapter_two = self._add_group(opening, "Chapter 2  ·  The escape")
-        selected = self._add_scene(chapter_two, Scene("Mira stays behind", "Draft · 1,126 words", "draft"))
-        self._add_scene(chapter_two, Scene("Across the river", "Planned", "planned"))
-
-        diversion = self._add_group(self.tree, "MIRA'S DIVERSION  ·  ACTIVE", accent="#bd85ff")
-        self._add_scene(diversion, Scene("Under the old city", "Draft · 956 words", "draft"))
-        self._add_scene(diversion, Scene("The enemy's map", "Revised · 1,284 words", "revised"))
-
-        return_act = self._add_group(self.tree, "ACT II  ·  RETURN")
-        chapter_eight = self._add_group(return_act, "Chapter 8  ·  A message in ash")
-        self._add_scene(chapter_eight, Scene("Mira returns", "Planned", "planned"))
+        # Keep project scenes visible even if they have not been placed in an arc.
+        assigned_ids = {
+            scene_id for arc in self.project.arcs for scene_id in arc.scene_ids_in_order
+        }
+        unassigned = [scene for scene in self.project.scenes if scene.scenes_id not in assigned_ids]
+        if unassigned:
+            group = self._add_group(self.tree, "Unassigned scenes")
+            for scene in unassigned:
+                item = self._add_scene(group, scene.scenes_id, scene.scenes_name, scene.scenes_description)
+                if selected is None:
+                    selected = item
 
         self.tree.expandAll()
-        self.tree.setCurrentItem(selected)
+        if selected is not None:
+            self.tree.setCurrentItem(selected)
 
     def _add_group(
         self, parent: QTreeWidget | QTreeWidgetItem, title: str, accent: str | None = None
@@ -167,13 +163,12 @@ class SceneListPane(QWidget):
         item.setFont(0, self._bold_font())
         return item
 
-    def _add_scene(self, parent: QTreeWidgetItem, scene: Scene) -> QTreeWidgetItem:
-        item = QTreeWidgetItem(parent, [scene.title])
-        item.setData(0, Qt.ItemDataRole.UserRole, "scene")
-        item.setData(0, Qt.ItemDataRole.UserRole + 1, scene.summary)
-        item.setData(0, Qt.ItemDataRole.UserRole + 2, scene.status)
-        item.setToolTip(0, scene.summary)
-        item.setIcon(0, self._status_icon(scene.status))
+    def _add_scene(
+        self, parent: QTreeWidgetItem, scene_id: str, title: str, summary: str
+    ) -> QTreeWidgetItem:
+        item = QTreeWidgetItem(parent, [title])
+        item.setData(0, Qt.ItemDataRole.UserRole, scene_id)
+        item.setToolTip(0, summary)
         return item
 
     def _bold_font(self):
@@ -181,20 +176,6 @@ class SceneListPane(QWidget):
         font.setBold(True)
         font.setPointSize(9)
         return font
-
-    def _status_icon(self, status: str) -> QIcon:
-        # A text glyph keeps this prototype asset-free; richer icons can replace it later.
-        from PySide6.QtGui import QPainter, QPixmap
-
-        pixmap = QPixmap(10, 10)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setBrush(QColor(self.STATUS_COLOURS[status]))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(1, 1, 8, 8)
-        painter.end()
-        return QIcon(pixmap)
 
     def _filter_items(self, query: str) -> None:
         query = query.strip().casefold()
@@ -214,14 +195,18 @@ class SceneListPane(QWidget):
 
     def _emit_selected_scene(self) -> None:
         item = self.tree.currentItem()
-        if item and item.data(0, Qt.ItemDataRole.UserRole) == "scene":
-            self.scene_selected.emit(item.text(0))
+        if item and item.data(0, Qt.ItemDataRole.UserRole) in self._scenes_by_id:
+            self.scene_selected.emit(item.data(0, Qt.ItemDataRole.UserRole))
 
-    def select_scene(self, title: str) -> None:
+    def select_scene(self, scene_id: str) -> None:
         """Select a scene requested by another pane, such as the graph canvas."""
-        matches = self.tree.findItems(title, Qt.MatchFlag.MatchExactly | Qt.MatchFlag.MatchRecursive)
-        if matches:
-            self.tree.setCurrentItem(matches[0])
+        pending = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+        while pending:
+            item = pending.pop()
+            if item.data(0, Qt.ItemDataRole.UserRole) == scene_id:
+                self.tree.setCurrentItem(item)
+                return
+            pending.extend(item.child(i) for i in range(item.childCount()))
 
     def _show_options_menu(self) -> None:
         menu = QMenu(self)
@@ -233,7 +218,7 @@ class SceneListPane(QWidget):
 
     def _show_item_menu(self, position) -> None:
         item = self.tree.itemAt(position)
-        if not item or item.data(0, Qt.ItemDataRole.UserRole) != "scene":
+        if not item or item.data(0, Qt.ItemDataRole.UserRole) not in self._scenes_by_id:
             return
         menu = QMenu(self)
         menu.addAction("Rename scene")
