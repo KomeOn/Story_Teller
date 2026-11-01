@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from domain.models import ArcType, EdgeType, StoryProject
 
 
 class StoryNode(QGraphicsObject):
@@ -82,12 +83,13 @@ class NarrativeGraphView(QGraphicsView):
 
 
 class StoryGraphPane(QWidget):
-    """A scene graph exposing the main plot and its parallel diversion arc."""
+    """A scene graph rendered from the supplied story project."""
 
     scene_selected = Signal(str)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, project: StoryProject, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.project = project
         self._nodes: dict[str, StoryNode] = {}
         self._build_ui()
         self._build_sample_graph()
@@ -116,7 +118,7 @@ class StoryGraphPane(QWidget):
         title = QLabel("Narrative map")
         title.setObjectName("graphTitle")
         labels.addWidget(title)
-        meta = QLabel("Main plot  ·  Mira's diversion")
+        meta = QLabel(f"{len(self.project.arcs)} arcs  ·  {len(self.project.scenes)} scenes")
         meta.setObjectName("graphMeta")
         labels.addWidget(meta)
         header.addLayout(labels)
@@ -130,7 +132,7 @@ class StoryGraphPane(QWidget):
         layout.addLayout(header)
 
         self.scene = QGraphicsScene(self)
-        self.scene.setSceneRect(-30, -50, 1370, 390)
+        self.scene.setSceneRect(-30, -50, 1370, 500)
         self.view = NarrativeGraphView(self.scene)
         self.view.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.view.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
@@ -140,31 +142,70 @@ class StoryGraphPane(QWidget):
         layout.addWidget(self.view, stretch=1)
 
     def _build_sample_graph(self) -> None:
+        """Lay out each arc independently and draw its narrative links."""
         main_colour = "#397fd4"
         diversion_colour = "#a66be8"
-        city = self._add_node("The city is attacked", "Chapter 1 · Draft", 0, 65, main_colour)
-        gate = self._add_node("The northern gate", "Chapter 1 · Planned", 230, 65, main_colour)
-        depart = self._add_node("Mira stays behind", "Diversion point · Draft", 460, 65, main_colour)
-        river = self._add_node("Across the river", "Chapter 2 · Planned", 690, 65, main_colour)
-        returns = self._add_node("Mira returns", "Chapter 8 · Planned", 1040, 65, main_colour)
+        scenes = {scene.scenes_id: scene for scene in self.project.scenes}
+        arcs_by_id = {arc.arcs_id: arc for arc in self.project.arcs}
+        node_positions: dict[tuple[str, str], StoryNode] = {}
+        diversion_arcs = [arc for arc in self.project.arcs if arc.arc_type is ArcType.DIVERSION]
 
-        undercity = self._add_node("Under the old city", "Mira's arc · Draft", 690, 240, diversion_colour)
-        enemy_map = self._add_node("The enemy's map", "Mira's arc · Revised", 920, 240, diversion_colour)
+        for arc in self.project.arcs:
+            is_diversion = arc.arc_type is ArcType.DIVERSION
+            colour = diversion_colour if is_diversion else main_colour
+            lane = diversion_arcs.index(arc) + 1 if is_diversion else 0
+            y = 65 + lane * 170
+            previous = None
+            for position, scene_id in enumerate(arc.scene_ids_in_order):
+                scene = scenes.get(scene_id)
+                if scene is None:
+                    continue
+                node = self._add_node(
+                    scene_id,
+                    scene.scenes_name,
+                    arc.arcs_name,
+                    position * 230,
+                    y,
+                    colour,
+                )
+                node_positions[(arc.arcs_id, scene_id)] = node
+                self._nodes.setdefault(scene_id, node)
+                if previous is not None:
+                    self._add_edge(previous, node, colour)
+                previous = node
 
-        self._add_edge(city, gate, main_colour)
-        self._add_edge(gate, depart, main_colour)
-        self._add_edge(depart, river, main_colour)
-        self._add_edge(river, returns, main_colour)
-        self._add_edge(depart, undercity, diversion_colour, "diverts")
-        self._add_edge(undercity, enemy_map, diversion_colour)
-        self._add_edge(enemy_map, returns, diversion_colour, "reconnects")
+        for link in self.project.diversion_links:
+            source_arc = arcs_by_id.get(link.source_arc_id)
+            destination_arc = arcs_by_id.get(link.destination_arc_id)
+            if source_arc is None or destination_arc is None:
+                continue
+            entry = node_positions.get((source_arc.arcs_id, link.entry_scene_id))
+            diversion_scenes = destination_arc.scene_ids_in_order
+            first = node_positions.get((destination_arc.arcs_id, diversion_scenes[0])) if diversion_scenes else None
+            if entry is not None and first is not None:
+                self._add_edge(entry, first, diversion_colour, "diverts")
+            if link.return_scene_id and diversion_scenes:
+                last = node_positions.get((destination_arc.arcs_id, diversion_scenes[-1]))
+                target = node_positions.get((source_arc.arcs_id, link.return_scene_id))
+                if last is not None and target is not None:
+                    self._add_edge(last, target, diversion_colour, "returns")
+
+        for edge in self.project.edges:
+            if edge.edge_type is not EdgeType.REFERENCES:
+                continue
+            source = self._nodes.get(edge.edge_from)
+            target = self._nodes.get(edge.edge_to)
+            if source is not None and target is not None:
+                self._add_edge(source, target, "#7e8999", "references")
 
         self.fit_graph()
 
-    def _add_node(self, title: str, subtitle: str, x: int, y: int, colour: str) -> StoryNode:
+    def _add_node(
+        self, scene_id: str, title: str, subtitle: str, x: int, y: int, colour: str
+    ) -> StoryNode:
         node = StoryNode(title, subtitle, colour)
         node.setPos(x, y)
-        node.selected_in_graph.connect(self.scene_selected.emit)
+        node.selected_in_graph.connect(lambda _title, value=scene_id: self.scene_selected.emit(value))
         self.scene.addItem(node)
         self._nodes[title] = node
         return node
