@@ -1,4 +1,14 @@
-"""Domain tests for diversion arcs, links, ordering, and scene references."""
+"""Domain tests for diversion arcs, links, ordering, and scene references.
+
+Example:
+    Run this file from the repository root with::
+
+        python -m pytest -q tests/test_diversion_service.py
+
+    A typical behavior checked here is that reordering a diversion scene only
+    changes that diversion's order; the main arc and the diversion's entry and
+    return anchors remain unchanged.
+"""
 
 import pytest
 
@@ -61,10 +71,12 @@ def sample_project() -> StoryProject:
 
 @pytest.fixture
 def service(sample_project: StoryProject) -> Diversion:
+    """Provide a diversion service bound to the sample project."""
     return Diversion(sample_project)
 
 
 def test_sample_project_has_three_scenes_per_arc(sample_project: StoryProject) -> None:
+    """Verify the fixture models independent three-scene arcs and link anchors."""
     main_arc, diversion_arc = sample_project.arcs
 
     assert len(main_arc.scene_ids_in_order) == 3
@@ -74,6 +86,7 @@ def test_sample_project_has_three_scenes_per_arc(sample_project: StoryProject) -
 
 
 def test_create_diversion_adds_arc_and_link(service: Diversion, sample_project: StoryProject) -> None:
+    """Creating a diversion adds an empty arc and its main-story entry link."""
     diversion = service.create_diversion("Mira's detour", "main-2")
 
     assert diversion in sample_project.arcs
@@ -94,6 +107,7 @@ def test_create_diversion_adds_arc_and_link(service: Diversion, sample_project: 
 def test_create_diversion_rejects_entry_outside_main_arc(
     service: Diversion, sample_project: StoryProject
 ) -> None:
+    """Reject an entry scene that is not a member of the main arc."""
     sample_project.scenes.append(make_scene("unassigned-scene"))
     arc_count = len(sample_project.arcs)
     link_count = len(sample_project.diversion_links)
@@ -108,6 +122,7 @@ def test_create_diversion_rejects_entry_outside_main_arc(
 def test_form_diversion_link_connects_existing_arcs(
     service: Diversion, sample_project: StoryProject
 ) -> None:
+    """Connect an existing diversion arc to a valid main-arc entry scene."""
     unlinked_diversion = StoryArc(
         arcs_id="unlinked-diversion",
         arcs_name="Unlinked route",
@@ -137,6 +152,7 @@ def test_form_diversion_link_rejects_wrong_arc_types(
     source_arc_id: str,
     destination_arc_id: str,
 ) -> None:
+    """Reject diversion links whose source or destination arc types are invalid."""
     before = list(sample_project.diversion_links)
 
     with pytest.raises(ValueError):
@@ -148,6 +164,7 @@ def test_form_diversion_link_rejects_wrong_arc_types(
 def test_add_scene_to_diversion_can_append_and_insert(
     service: Diversion, sample_project: StoryProject
 ) -> None:
+    """Append or insert a scene in a diversion without changing other arcs."""
     service.add_scene_to_diversion("diversion-arc", make_scene("inserted"), "diversion-1")
     service.add_scene_to_diversion("diversion-arc", make_scene("appended"))
 
@@ -165,6 +182,7 @@ def test_add_scene_to_diversion_can_append_and_insert(
 def test_add_scene_to_diversion_rejects_main_arc(
     service: Diversion, sample_project: StoryProject
 ) -> None:
+    """Prevent the diversion-only helper from adding scenes to the main arc."""
     scene_count = len(sample_project.scenes)
     main_order = sample_project.arcs[0].scene_ids_in_order.copy()
 
@@ -178,6 +196,7 @@ def test_add_scene_to_diversion_rejects_main_arc(
 def test_add_scene_rejects_duplicate_id_and_unknown_anchor(
     service: Diversion, sample_project: StoryProject
 ) -> None:
+    """Reject duplicate scene IDs and insertion anchors outside the target arc."""
     scene_count = len(sample_project.scenes)
     diversion_order = sample_project.arcs[1].scene_ids_in_order.copy()
 
@@ -195,6 +214,7 @@ def test_add_scene_rejects_duplicate_id_and_unknown_anchor(
 def test_reorder_changes_only_selected_arc_and_preserves_link_anchors(
     service: Diversion, sample_project: StoryProject
 ) -> None:
+    """Reorder only the selected diversion and retain its main-arc anchors."""
     main_order = sample_project.arcs[0].scene_ids_in_order.copy()
     link = sample_project.diversion_links[0]
 
@@ -212,6 +232,7 @@ def test_reorder_changes_only_selected_arc_and_preserves_link_anchors(
 def test_reorder_main_arc_cannot_reverse_entry_and_return(
     service: Diversion, sample_project: StoryProject
 ) -> None:
+    """Reject a main-arc reorder that would place its return before entry."""
     main_order = sample_project.arcs[0].scene_ids_in_order.copy()
 
     with pytest.raises(ValueError, match="before its entry"):
@@ -221,6 +242,7 @@ def test_reorder_main_arc_cannot_reverse_entry_and_return(
 
 
 def test_set_and_clear_return_point(service: Diversion, sample_project: StoryProject) -> None:
+    """Set a valid later return scene, then clear it without deleting the arc."""
     link = sample_project.diversion_links[0]
 
     service.set_return_point("diversion-arc", "main-2")
@@ -237,6 +259,7 @@ def test_set_return_point_rejects_invalid_or_non_later_scene(
     sample_project: StoryProject,
     return_scene_id: str,
 ) -> None:
+    """Reject missing, non-main, or non-later return scenes without mutation."""
     link = sample_project.diversion_links[0]
     previous_return = link.return_scene_id
 
@@ -247,6 +270,7 @@ def test_set_return_point_rejects_invalid_or_non_later_scene(
 
 
 def test_set_return_point_rejects_non_diversion_arc(service: Diversion) -> None:
+    """Return points can only be assigned through a diversion arc."""
     with pytest.raises(ValueError, match="only be set on a diversion"):
         service.set_return_point("main-arc", "main-3")
 
@@ -254,6 +278,7 @@ def test_set_return_point_rejects_non_diversion_arc(service: Diversion) -> None:
 def test_delete_diversion_scene_preserves_main_order_and_link_anchors(
     service: Diversion, sample_project: StoryProject
 ) -> None:
+    """Deleting a diversion scene preserves main order and link anchor IDs."""
     main_order = sample_project.arcs[0].scene_ids_in_order.copy()
     link = sample_project.diversion_links[0]
 
@@ -270,6 +295,7 @@ def test_delete_diversion_scene_preserves_main_order_and_link_anchors(
 def test_delete_rejects_diversion_link_anchor_scenes(
     service: Diversion, sample_project: StoryProject, scene_id: str
 ) -> None:
+    """Protect main scenes used as diversion entry or return anchors."""
     main_order = sample_project.arcs[0].scene_ids_in_order.copy()
 
     with pytest.raises(ValueError, match="still referenced by"):
@@ -282,6 +308,7 @@ def test_delete_rejects_diversion_link_anchor_scenes(
 def test_delete_rejects_scene_referenced_by_story_edge(
     service: Diversion, sample_project: StoryProject
 ) -> None:
+    """Protect a scene while a story edge still refers to it."""
     sample_project.edges.append(
         StoryEdge(
             edge_id="reference-1",
@@ -300,6 +327,7 @@ def test_delete_rejects_scene_referenced_by_story_edge(
 def test_find_scene_references_reports_arcs_edges_and_links(
     service: Diversion, sample_project: StoryProject
 ) -> None:
+    """List the arc, edge, and diversion-link references to a scene."""
     sample_project.edges.append(
         StoryEdge(
             edge_id="reference-2",
