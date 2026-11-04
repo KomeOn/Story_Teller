@@ -37,6 +37,19 @@ class ProjectRepository:
         """Create a repository bound to an already-open SQLite connection."""
         self.connection = connection
 
+    @classmethod
+    def validate_project(cls, project: StoryProject) -> None:
+        """Validate a project without opening or writing a database.
+
+        Archive import/export uses this public entry point to share the same
+        integrity rules as SQLite persistence.
+
+        Example::
+
+            ProjectRepository.validate_project(create_sample_project())
+        """
+        cls._validate_project(project)
+
     def save(self, project: StoryProject) -> None:
         """Validate and atomically save the entire project snapshot.
 

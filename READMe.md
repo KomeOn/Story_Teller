@@ -1,8 +1,8 @@
 # Story Teller
 
-Story Teller is a desktop-first prototype for writing and planning stories as
-arcs, scenes, and diversions. The current UI starts with the canonical
-`The Ashen City` sample project.
+Story Teller is a desktop-first writing and narrative-planning prototype. It
+combines a scene outline, an integrated prose editor, and a graph view for a
+main story and its parallel diversion arcs.
 
 ## Run the prototype
 
@@ -12,28 +12,46 @@ From the repository root, activate the project's Python environment and run:
 python main.py
 ```
 
-The current UI displays the sample project in memory. It does not yet provide
-Create/Open dialogs or save editor changes to a project file.
+The application opens the canonical `The Ashen City` sample project. Use the
+File menu to open or save SQLite `.storydb` projects, import or export a native
+`.storyzip` project archive, and export a manuscript as DOCX or Markdown.
 
 ## Project files
 
-Each project is stored in one SQLite database file with a `.storydb` extension.
-For example: `Ashen City.storydb`. The file is a regular SQLite database; the
-extension identifies it as a Story Teller project by convention.
+Each editable project is stored in one SQLite database file with a `.storydb`
+extension. The native transfer format is a versioned ZIP archive with a
+`.storyzip` extension and a `manifest.json` entry. The archive preserves
+project structure and metadata; manuscript exports are intended for reading
+and do not preserve all planning data.
 
-Choose a location outside the source checkout, such as a `Story Teller`
-directory in Documents. The application has no built-in default project
-directory yet. `ProjectService` takes the path chosen by its caller; creating a
-project refuses to overwrite an existing file, and opening a missing path
-returns a not-found error rather than creating an empty database.
+Choose a project location outside the source checkout, such as a `Story Teller`
+directory in Documents. The application does not choose a default project
+directory. Creating a `.storydb` refuses to overwrite an existing file.
+
+## Manuscript exports
+
+Both DOCX and Markdown exports include the project title, description, arcs in
+project order, and scenes in each arc's saved order. Each arc has its own
+section so parallel arcs remain distinct. Unassigned scenes are included in a
+separate section. Scene dialogue and prose are included; planning descriptions,
+tags, character records, and graph relationships are preserved by the native
+project archive instead.
+
+## Native project archives
+
+Choose **File > Export project archive…** to create a `.storyzip` file. Choose
+**File > Import project archive…** to load one into the application. Import
+validates the format version and narrative references before replacing the
+project shown in the window. The imported project is held in memory until you
+use **Save As** to create a `.storydb` working copy.
+
+The archive currently contains a version-1 JSON manifest. Import rejects
+unknown versions and invalid references rather than silently dropping data.
 
 ## Create, open, and save from Python
 
-The application service coordinates database creation, validation, and
-persistence. UI code can call this service without writing SQL or managing a
-SQLite connection.
-
-Create a project using the reusable sample data:
+The project service coordinates database creation, validation, and persistence
+without requiring UI code to issue SQL:
 
 ```python
 from pathlib import Path
@@ -46,56 +64,30 @@ project_path.parent.mkdir(parents=True, exist_ok=True)
 
 service = ProjectService()
 project = service.create(project_path, create_sample_project())
-```
-
-After changing the in-memory project, save the complete project snapshot to
-the active database. Close the service when finished:
-
-```python
 try:
+    project.scenes[0].scenes_prose = "A revised opening."
     service.save(project)
 finally:
     service.close()
 ```
 
-To open an existing project in a later session:
-
-```python
-from pathlib import Path
-
-from services.project_service import ProjectService
-
-project_path = Path.home() / "Documents" / "Story Teller" / "Ashen City.storydb"
-service = ProjectService()
-project = service.open(project_path)
-try:
-    # Use the loaded StoryProject in the application.
-    print(project.project_name)
-finally:
-    service.close()
-```
-
-`open()` validates the database and reconstructs its stored project.
-`save()` replaces the stored project snapshot transactionally, preserving the
-previous snapshot if a save fails. A service instance keeps its active
-connection open until `close()` is called or another project is successfully
-activated.
+Open an existing project with `ProjectService.open(path)`. A service instance
+keeps its SQLite connection open until `close()` is called or another project
+is successfully activated.
 
 ## Back up and restore
 
-There is no automatic backup or cloud synchronization yet. To make a manual
-backup, close the service (or exit the app) first, then copy the complete
-`.storydb` file to another location or backup device. Keep multiple dated
-copies if you want a history of changes.
-
-To restore a backup, copy it back to the desired project location and open
-that copied `.storydb` file with `ProjectService.open()`. Do not copy a database
-while Story Teller is writing to it.
+There is no automatic backup or cloud synchronization. Export a `.storyzip`
+archive for a portable copy of the complete narrative structure, or close the
+application and copy the `.storydb` file for a database-level backup. To
+restore an archive, import it and use Save As to create a working database.
 
 ## Current limitations
 
-- The desktop UI displays the sample project in memory and is not yet connected
-  to `ProjectService`; edits in the UI do not persist after closing it.
-- Create/Open/Save are available through the Python service API, not UI dialogs.
-- Cloud sync, collaboration, and automatic backups are not implemented.
-- A database contains one project; each project uses its own `.storydb` file.
+- Importing an archive replaces the project shown in the window; it does not
+  merge projects.
+- Archive format version 1 stores the project manifest and has no asset support.
+- Manuscript exports keep each arc separate; they do not combine parallel arcs
+  into a single chronological reading order.
+- Cloud sync, collaboration, automatic backups, and third-party manuscript
+  import are not implemented.
