@@ -298,6 +298,7 @@ class MainWindow(QMainWindow):
         if destination.suffix.lower() != ".docx":
             destination = destination.with_suffix(".docx")
         try:
+            self.scene_editor.save_current()
             export_docx(self.project, destination)
             QMessageBox.information(self, "Manuscript exported", f"Saved to:\n{destination}")
         except Exception as error:
@@ -319,6 +320,7 @@ class MainWindow(QMainWindow):
         if destination.suffix.lower() != ".md":
             destination = destination.with_suffix(".md")
         try:
+            self.scene_editor.save_current()
             export_markdown(self.project, destination)
             QMessageBox.information(self, "Manuscript exported", f"Saved to:\n{destination}")
         except Exception as error:
@@ -340,6 +342,7 @@ class MainWindow(QMainWindow):
         if destination.suffix.lower() != ".storyzip":
             destination = destination.with_suffix(".storyzip")
         try:
+            self.scene_editor.save_current()
             export_project_archive(self.project, destination)
             QMessageBox.information(self, "Project archive exported", f"Saved to:\n{destination}")
         except Exception as error:
