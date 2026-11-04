@@ -261,3 +261,46 @@ These criteria define graph and outline rendering, navigation, and selection onl
 - [x] Editing-service and UI integration tests cover project persistence, editing, scene creation, and cross-pane synchronization.
 
 Verification: `story_board/Scripts/python.exe -m pytest -q` — 67 tests passed.
+
+## 20. Milestone 5 — Export and usability
+
+### Acceptance criteria
+
+1. DOCX and Markdown manuscript exports include the project title and description,
+   preserve project arc order and each arc's independent scene order, include
+   dialogue and prose, and include unassigned scenes in a clear section.
+2. Manuscript exports keep arcs in separate sections and do not imply that
+   parallel arcs share a chronological order.
+3. Native `.storyzip` export and import preserve all project IDs, metadata,
+   prose, characters, tags, arcs and their order, diversion links, and typed
+   scene edges.
+4. The native archive uses a versioned JSON manifest. Unsupported versions,
+   malformed archives, unsafe archive paths, and invalid narrative references
+   are rejected with useful errors; import does not mutate an active project
+   until validation succeeds.
+5. The File menu exposes manuscript DOCX/Markdown export and native project
+   archive import/export. Archive import asks before replacing the active
+   project and leaves the imported project in memory until it is saved as a
+   `.storydb` working copy.
+6. Automated tests cover content/order, full project round-tripping, malformed
+   and unsupported archives, invalid references, and UI actions.
+7. Five writers complete the usability task script, with a target of at least
+   four completing the core workflow without assistance. Results and follow-up
+   issues are recorded. This is prototype usability evidence, not market proof.
+8. User documentation explains manuscript contents, archive behavior, and
+   current limitations.
+
+### Task status
+
+- [x] DOCX manuscript exporter.
+- [x] Markdown manuscript exporter.
+- [x] Versioned native ZIP/JSON project archive import and export.
+- [x] File menu integration with safe validation and project replacement flow.
+- [x] Export, archive, and UI automated tests.
+- [x] User documentation and writer usability session materials.
+- [ ] Conduct five writer sessions and record the actual results in
+  `docs/usability/milestone-5-findings.md`.
+
+The implementation and automated validation tasks are complete. The milestone
+remains open until real writer sessions are conducted; no participant findings
+are claimed in advance.

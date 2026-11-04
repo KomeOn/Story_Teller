@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
 
 from samples.sample_project import create_sample_project
 from services.project_service import ProjectService
+from services.manuscript_export import export_docx, export_markdown
+from services.project_archive import export_project_archive, import_project_archive
 from services.story_editing_service import StoryEditingService
 from ui.scene_editor import SceneEditorPane
 from ui.scene_list import SceneListPane
@@ -37,7 +39,11 @@ class MainWindow(QMainWindow):
         self._build_workspace()
 
     def _build_menu(self) -> None:
-        """Create project open, save, and save-as commands."""
+        """Create project, import, export, save, and save-as commands.
+
+        Example: choose ``File > Export manuscript (DOCX)…`` to create a
+        document with one section per arc and scenes in arc order.
+        """
         file_menu = self.menuBar().addMenu("&File")
         open_action = file_menu.addAction("&Open project…")
         open_action.triggered.connect(self.open_project)
@@ -46,6 +52,15 @@ class MainWindow(QMainWindow):
         save_action.triggered.connect(self.save_project)
         save_as_action = file_menu.addAction("Save &As…")
         save_as_action.triggered.connect(self.save_project_as)
+        file_menu.addSeparator()
+        import_action = file_menu.addAction("Import project archive…")
+        import_action.triggered.connect(self.import_project_archive)
+        export_archive_action = file_menu.addAction("Export project archive…")
+        export_archive_action.triggered.connect(self.export_project_archive)
+        export_docx_action = file_menu.addAction("Export manuscript (DOCX)…")
+        export_docx_action.triggered.connect(self.export_manuscript_docx)
+        export_markdown_action = file_menu.addAction("Export manuscript (Markdown)…")
+        export_markdown_action.triggered.connect(self.export_manuscript_markdown)
 
     def _build_workspace(self) -> None:
         """Build the coordinated outline, editor, and graph panes."""
@@ -266,6 +281,108 @@ class MainWindow(QMainWindow):
             self._build_workspace()
         except Exception as error:
             QMessageBox.critical(self, "Could not open project", str(error))
+
+    def export_manuscript_docx(self) -> None:
+        """Choose a DOCX path and export the current project's manuscript.
+
+        Example: invoking this action for ``The Ashen City`` writes the main
+        and diversion arcs as separate ordered sections in the chosen DOCX.
+        """
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export manuscript as DOCX", f"{self.project.project_name}.docx",
+            "Word document (*.docx)",
+        )
+        if not path:
+            return
+        destination = Path(path)
+        if destination.suffix.lower() != ".docx":
+            destination = destination.with_suffix(".docx")
+        try:
+            self.scene_editor.save_current()
+            export_docx(self.project, destination)
+            QMessageBox.information(self, "Manuscript exported", f"Saved to:\n{destination}")
+        except Exception as error:
+            QMessageBox.critical(self, "Could not export manuscript", str(error))
+
+    def export_manuscript_markdown(self) -> None:
+        """Choose a Markdown path and export arcs in their saved order.
+
+        Example: each arc is a second-level heading and each scene a
+        third-level heading in the resulting UTF-8 Markdown file.
+        """
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export manuscript as Markdown", f"{self.project.project_name}.md",
+            "Markdown (*.md)",
+        )
+        if not path:
+            return
+        destination = Path(path)
+        if destination.suffix.lower() != ".md":
+            destination = destination.with_suffix(".md")
+        try:
+            self.scene_editor.save_current()
+            export_markdown(self.project, destination)
+            QMessageBox.information(self, "Manuscript exported", f"Saved to:\n{destination}")
+        except Exception as error:
+            QMessageBox.critical(self, "Could not export manuscript", str(error))
+
+    def export_project_archive(self) -> None:
+        """Export the entire project to a versioned ``.storyzip`` archive.
+
+        Example: use this to transfer a project with all arcs, prose, IDs,
+        characters, tags, and narrative relationships to another installation.
+        """
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export Story Teller project", f"{self.project.project_name}.storyzip",
+            "Story Teller project archive (*.storyzip)",
+        )
+        if not path:
+            return
+        destination = Path(path)
+        if destination.suffix.lower() != ".storyzip":
+            destination = destination.with_suffix(".storyzip")
+        try:
+            self.scene_editor.save_current()
+            export_project_archive(self.project, destination)
+            QMessageBox.information(self, "Project archive exported", f"Saved to:\n{destination}")
+        except Exception as error:
+            QMessageBox.critical(self, "Could not export project archive", str(error))
+
+    def import_project_archive(self) -> None:
+        """Import an archive as the active in-memory project after confirmation.
+
+        The imported project is not written over the current ``.storydb``;
+        use Save As to choose a new database path. Invalid archives leave the
+        active project untouched.
+        """
+        if not self._resolve_unsaved_changes():
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import Story Teller project", "",
+            "Story Teller project archive (*.storyzip)",
+        )
+        if not path:
+            return
+        choice = QMessageBox.question(
+            self, "Replace active project?",
+            "Importing this archive replaces the project currently shown in the window. Continue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if choice != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            project = import_project_archive(path)
+        except Exception as error:
+            QMessageBox.critical(self, "Could not import project archive", str(error))
+            return
+        self.project_service.close()
+        self.project_service = ProjectService()
+        self.project = project
+        self.editing = StoryEditingService(project, self.project_service)
+        self._has_unpersisted_changes = True
+        self.setWindowTitle(f"Story Teller — {project.project_name}")
+        self._build_workspace()
 
     def _resolve_unsaved_changes(self) -> bool:
         """Save, discard, or cancel before replacing or closing the project."""
