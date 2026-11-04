@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from domain.models import StoryProject
+from domain.models import ArcType, StoryProject
 
 
 class SceneListPane(QWidget):
@@ -53,6 +53,10 @@ class SceneListPane(QWidget):
 
     scene_selected = Signal(str)
     add_scene_requested = Signal()
+    create_diversion_requested = Signal(str)
+    set_return_requested = Signal(str, str)
+    clear_return_requested = Signal(str)
+    reorder_scene_requested = Signal(str, str, int)
 
     def __init__(self, project: StoryProject, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -102,12 +106,12 @@ class SceneListPane(QWidget):
         header = QHBoxLayout()
         title_box = QVBoxLayout()
         title_box.setSpacing(2)
-        title = QLabel(self.project.project_name)
-        title.setObjectName("projectTitle")
-        title_box.addWidget(title)
-        meta = QLabel(f"{len(self.project.scenes)} scenes  ·  {len(self.project.arcs)} arcs")
-        meta.setObjectName("projectMeta")
-        title_box.addWidget(meta)
+        self.project_title = QLabel(self.project.project_name)
+        self.project_title.setObjectName("projectTitle")
+        title_box.addWidget(self.project_title)
+        self.project_meta = QLabel()
+        self.project_meta.setObjectName("projectMeta")
+        title_box.addWidget(self.project_meta)
         header.addLayout(title_box)
         header.addStretch()
 
@@ -150,6 +154,10 @@ class SceneListPane(QWidget):
 
     def _populate_project(self) -> None:
         """Build arc groups and ordered scene rows from the supplied project."""
+        self.tree.clear()
+        self._scenes_by_id = {scene.scenes_id: scene for scene in self.project.scenes}
+        self.project_title.setText(self.project.project_name)
+        self.project_meta.setText(f"{len(self.project.scenes)} scenes  ·  {len(self.project.arcs)} arcs")
         selected = None
         for arc in self.project.arcs:
             is_diversion = arc.arc_type.name == "DIVERSION"
@@ -158,6 +166,7 @@ class SceneListPane(QWidget):
                 arc.arcs_name,
                 accent="#bd85ff" if is_diversion else None,
             )
+            group.setData(0, Qt.ItemDataRole.UserRole + 1, arc.arcs_id)
             # A scene belongs once in each arc group, even if stored order
             # data contains repeated IDs. Preserve its first position.
             for scene_id in dict.fromkeys(arc.scene_ids_in_order):
@@ -195,6 +204,12 @@ class SceneListPane(QWidget):
             empty.setData(0, Qt.ItemDataRole.UserRole, "empty")
             empty.setFlags(empty.flags() & ~Qt.ItemFlag.ItemIsSelectable)
             empty.setForeground(0, QColor("#8e98a7"))
+
+    def refresh_project(self, selected_scene_id: str | None = None) -> None:
+        """Rebuild the outline after a project edit and restore selection."""
+        self._populate_project()
+        if selected_scene_id:
+            self.select_scene(selected_scene_id)
 
     def _add_group(
         self, parent: QTreeWidget | QTreeWidgetItem, title: str, accent: str | None = None
@@ -296,12 +311,50 @@ class SceneListPane(QWidget):
         menu.exec(self.options_button.mapToGlobal(self.options_button.rect().bottomLeft()))
 
     def _show_item_menu(self, position) -> None:
+        """Show scene or diversion actions for the row under the pointer."""
         item = self.tree.itemAt(position)
-        if not item or item.data(0, Qt.ItemDataRole.UserRole) not in self._scenes_by_id:
+        if not item:
             return
+        item_type = item.data(0, Qt.ItemDataRole.UserRole)
+        if item_type == "group":
+            arc_id = item.data(0, Qt.ItemDataRole.UserRole + 1)
+            arc = next((arc for arc in self.project.arcs if arc.arcs_id == arc_id), None)
+            if arc is None or arc.arc_type is not ArcType.DIVERSION:
+                return
+            menu = QMenu(self)
+            action = menu.addAction("Set diversion return point…")
+            action.triggered.connect(lambda: self.set_return_requested.emit(arc_id, ""))
+            link = next((link for link in self.project.diversion_links if link.destination_arc_id == arc_id), None)
+            if link is not None and link.return_scene_id is not None:
+                action = menu.addAction("Clear diversion return point")
+                action.triggered.connect(lambda: self.clear_return_requested.emit(arc_id))
+            menu.exec(self.tree.viewport().mapToGlobal(position))
+            return
+        if item_type not in self._scenes_by_id:
+            return
+        self.tree.setCurrentItem(item)
+        scene_id = item.data(0, Qt.ItemDataRole.UserRole)
+        group = item.parent()
+        arc_id = group.data(0, Qt.ItemDataRole.UserRole + 1) if group else None
+        arc = next((arc for arc in self.project.arcs if arc.arcs_id == arc_id), None)
         menu = QMenu(self)
-        menu.addAction("Rename scene")
-        menu.addAction("Duplicate scene")
-        menu.addSeparator()
-        menu.addAction("Move to diversion")
+        if arc is not None:
+            if arc.arc_type is ArcType.MAIN:
+                action = menu.addAction("Create diversion from this scene")
+                action.triggered.connect(lambda: self.create_diversion_requested.emit(scene_id))
+            else:
+                action = menu.addAction("Set diversion return point…")
+                action.triggered.connect(lambda: self.set_return_requested.emit(arc_id, scene_id))
+                link = next((link for link in self.project.diversion_links if link.destination_arc_id == arc_id), None)
+                if link is not None and link.return_scene_id is not None:
+                    action = menu.addAction("Clear diversion return point")
+                    action.triggered.connect(lambda: self.clear_return_requested.emit(arc_id))
+            menu.addSeparator()
+            position_in_arc = arc.scene_ids_in_order.index(scene_id) if scene_id in arc.scene_ids_in_order else -1
+            earlier = menu.addAction("Move earlier")
+            earlier.setEnabled(position_in_arc > 0)
+            earlier.triggered.connect(lambda: self.reorder_scene_requested.emit(arc_id, scene_id, position_in_arc - 1))
+            later = menu.addAction("Move later")
+            later.setEnabled(0 <= position_in_arc < len(arc.scene_ids_in_order) - 1)
+            later.triggered.connect(lambda: self.reorder_scene_requested.emit(arc_id, scene_id, position_in_arc + 1))
         menu.exec(self.tree.viewport().mapToGlobal(position))

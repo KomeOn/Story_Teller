@@ -165,6 +165,7 @@ class StoryGraphPane(QWidget):
         self._build_graph()
 
     def _build_ui(self) -> None:
+        """Create the graph header, relationship legend, and graphics view."""
         self.setObjectName("storyGraphPane")
         self.setMinimumWidth(410)
         self.setStyleSheet(
@@ -188,9 +189,9 @@ class StoryGraphPane(QWidget):
         title = QLabel("Narrative map")
         title.setObjectName("graphTitle")
         labels.addWidget(title)
-        meta = QLabel(f"{len(self.project.arcs)} arcs  ·  {len(self.project.scenes)} scenes")
-        meta.setObjectName("graphMeta")
-        labels.addWidget(meta)
+        self.meta = QLabel(f"{len(self.project.arcs)} arcs  ·  {len(self.project.scenes)} scenes")
+        self.meta.setObjectName("graphMeta")
+        labels.addWidget(self.meta)
         header.addLayout(labels)
         header.addStretch()
 
@@ -511,6 +512,30 @@ class StoryGraphPane(QWidget):
         finally:
             self._syncing_selection = False
         self.view.centerOn(nodes[0])
+
+    def refresh_project(self, selected_scene_id: str | None = None) -> None:
+        """Re-render the graph after a project edit, preserving lane controls."""
+        visible = dict(self._lane_visible)
+        collapsed = set(self._collapsed_lanes)
+        selected = selected_scene_id or self._selected_scene_id
+        self.scene.clear()
+        self._nodes_by_scene_id.clear()
+        self._lane_headers.clear()
+        self._lane_items.clear()
+        self._lane_names.clear()
+        self._lane_visible.clear()
+        self._collapsed_lanes.clear()
+        self._relationship_items.clear()
+        self.meta.setText(f"{len(self.project.arcs)} arcs  ·  {len(self.project.scenes)} scenes")
+        self._build_graph()
+        for lane_id, is_visible in visible.items():
+            if lane_id in self._lane_visible:
+                self._set_lane_visible(lane_id, is_visible)
+        for lane_id in collapsed:
+            if lane_id in self._lane_visible:
+                self._set_lane_collapsed(lane_id, True)
+        if selected:
+            self.focus_scene(selected)
 
     def _update_scene_rect(self) -> None:
         bounds = self.scene.itemsBoundingRect().adjusted(-35, -25, 45, 35)
