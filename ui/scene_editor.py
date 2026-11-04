@@ -191,6 +191,9 @@ class SceneEditorPane(QWidget):
     def refresh_project(self, selected_scene_id: str | None = None) -> None:
         """Refresh scene references after the application changes project data."""
         active = selected_scene_id or self._active_scene
+        # Capture and emit the visible draft before rebuilding the cache from
+        # the model, which may still contain older prose than the editor.
+        self._save_current_draft()
         self._scenes_by_id = {scene.scenes_id: scene for scene in self.project.scenes}
         self._drafts = {scene.scenes_id: scene.scenes_prose for scene in self.project.scenes}
         self._active_scene = ""
