@@ -235,7 +235,7 @@ The estimates are approximate and may overlap. The overall initial prototype est
 5. Cloud strategy: Determine which cloud-storage providers matter after the local MVP works.
 6. Commercial validation: Interview writers and test the prototype before deciding whether to pursue a broader product launch.
 
-Current recommended next milestone: a tested Python domain prototype demonstrating that a diversion can be created, developed independently, optionally reconnected, and saved without affecting the main plot.
+The domain prototype, persistence layer, and graph/outline milestones are complete. The integrated editor milestone is tracked below.
 
 ## 18. Milestone 3 acceptance criteria — Graph and outline
 
@@ -249,3 +249,15 @@ Milestone 3 is complete when the graph and outline meet all of the following cri
 6. **Empty or incomplete projects remain understandable:** An empty project displays a clear empty state in both graph and outline without raising an exception. Empty arcs remain identifiable but contain no scene nodes. Unassigned scenes remain accessible as specified above; missing or invalid scene references do not cause unrelated scenes to disappear silently.
 
 These criteria define graph and outline rendering, navigation, and selection only. Creating or editing arcs, scenes, diversion links, and their ordering through UI controls remains outside this milestone unless added to its scope explicitly.
+
+## 19. Milestone 4 — Integrated editor ✅ Complete
+
+- [x] A single application window coordinates the outline, prose editor, graph, and active project.
+- [x] Scene prose and titles edit the canonical `StoryProject` by stable scene ID and save through the SQLite project service.
+- [x] The editor reports in-memory, saved, and failed-save states; unsaved in-memory work is offered for saving before opening or closing.
+- [x] The MVP editor uses plain text, so visible formatting controls do not promise formatting that storage cannot preserve.
+- [x] Writers can create scenes, create diversions from main-story scenes, add scenes to arcs, set or clear optional return points, and move scenes within an arc.
+- [x] Graph and outline refresh after edits while keeping scene selection synchronized; diversion operations preserve independent arc ordering through the domain service.
+- [x] Editing-service and UI integration tests cover project persistence, editing, scene creation, and cross-pane synchronization.
+
+Verification: `story_board/Scripts/python.exe -m pytest -q` — 67 tests passed.

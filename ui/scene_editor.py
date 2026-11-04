@@ -23,8 +23,7 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QFont, QTextCharFormat, QTextCursor
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -47,6 +46,7 @@ class SceneEditorPane(QWidget):
     """
 
     scene_changed = Signal(str, str)
+    scene_renamed = Signal(str, str)
 
     def __init__(self, project: StoryProject, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -59,6 +59,7 @@ class SceneEditorPane(QWidget):
         self._build_ui()
 
     def _build_ui(self) -> None:
+        """Create the plain-text drafting controls and editor layout."""
         self.setObjectName("sceneEditorPane")
         self.setMinimumWidth(470)
         self.setStyleSheet(
@@ -100,15 +101,16 @@ class SceneEditorPane(QWidget):
         self.title = QLineEdit()
         self.title.setObjectName("sceneTitle")
         self.title.setPlaceholderText("Untitled scene")
-        self.title.editingFinished.connect(self._save_current_draft)
+        self.title.editingFinished.connect(self._commit_title)
         layout.addWidget(self.title)
 
         toolbar = QHBoxLayout()
         toolbar.setSpacing(2)
-        self._add_format_button(toolbar, "B", "Bold", self._toggle_bold)
-        self._add_format_button(toolbar, "I", "Italic", self._toggle_italic)
-        self._add_format_button(toolbar, "H1", "Heading", self._toggle_heading)
         toolbar.addStretch()
+        self.save_button = QToolButton()
+        self.save_button.setText("Save")
+        self.save_button.clicked.connect(self.save_current)
+        toolbar.addWidget(self.save_button)
         self.focus_button = QToolButton()
         self.focus_button.setText("Focus")
         self.focus_button.setToolTip("Focus the drafting area")
@@ -137,14 +139,6 @@ class SceneEditorPane(QWidget):
         footer.addWidget(self.save_state)
         layout.addLayout(footer)
 
-    def _add_format_button(self, layout: QHBoxLayout, label: str, tooltip: str, handler) -> None:
-        button = QToolButton()
-        button.setText(label)
-        button.setToolTip(tooltip)
-        button.setCheckable(label in {"B", "I"})
-        button.clicked.connect(handler)
-        layout.addWidget(button)
-
     def load_scene(self, scene_id: str) -> None:
         """Show the requested scene while retaining unsaved UI-only drafts."""
         scene = self._scenes_by_id.get(scene_id)
@@ -160,7 +154,7 @@ class SceneEditorPane(QWidget):
         self.editor.setPlainText(self._drafts.get(scene_id, ""))
         self.editor.blockSignals(False)
         self._update_word_count()
-        self.save_state.setText("Saved locally")
+        self.save_state.setText("Saved")
 
     def editor_focus(self) -> None:
         """Move keyboard focus to the prose editor."""
@@ -170,34 +164,48 @@ class SceneEditorPane(QWidget):
         self._update_word_count()
         self.save_state.setText("Unsaved changes")
 
+    def _commit_title(self) -> None:
+        """Validate and emit a changed title for the active scene."""
+        if not self._active_scene:
+            return
+        scene = self._scenes_by_id[self._active_scene]
+        title = self.title.text().strip()
+        if not title:
+            self.title.setText(scene.scenes_name)
+            return
+        if title != scene.scenes_name:
+            self.scene_renamed.emit(self._active_scene, title)
+        self.save_current()
+
+    def save_current(self) -> None:
+        """Ask the application layer to persist the current scene prose."""
+        self._save_current_draft()
+
+    def set_save_result(self, success: bool, message: str = "") -> None:
+        """Display the save outcome supplied by the application layer."""
+        if success:
+            self.save_state.setText(message or "Saved")
+        else:
+            self.save_state.setText(message or "Save failed")
+
+    def refresh_project(self, selected_scene_id: str | None = None) -> None:
+        """Refresh scene references after the application changes project data."""
+        active = selected_scene_id or self._active_scene
+        self._scenes_by_id = {scene.scenes_id: scene for scene in self.project.scenes}
+        self._drafts = {scene.scenes_id: scene.scenes_prose for scene in self.project.scenes}
+        self._active_scene = ""
+        if active:
+            self.load_scene(active)
+
     def _save_current_draft(self) -> None:
+        """Emit the current prose and retain it in the widget's draft cache."""
         if not self._active_scene:
             return
         content = self.editor.toPlainText()
         self._drafts[self._active_scene] = content
+        self.save_state.setText("Saving…")
         self.scene_changed.emit(self._active_scene, content)
-        self.save_state.setText("Saved locally")
 
     def _update_word_count(self) -> None:
         words = len(re.findall(r"\b\w+[’'-]?\w*\b", self.editor.toPlainText()))
         self.word_count.setText(f"{words} word{'s' if words != 1 else ''}")
-
-    def _toggle_bold(self) -> None:
-        fmt = QTextCharFormat()
-        is_bold = self.editor.fontWeight() >= QFont.Weight.Bold
-        fmt.setFontWeight(QFont.Weight.Normal if is_bold else QFont.Weight.Bold)
-        self.editor.mergeCurrentCharFormat(fmt)
-
-    def _toggle_italic(self) -> None:
-        fmt = QTextCharFormat()
-        fmt.setFontItalic(not self.editor.fontItalic())
-        self.editor.mergeCurrentCharFormat(fmt)
-
-    def _toggle_heading(self) -> None:
-        cursor = self.editor.textCursor()
-        cursor.select(QTextCursor.SelectionType.LineUnderCursor)
-        fmt = QTextCharFormat()
-        fmt.setFontPointSize(20 if cursor.charFormat().fontPointSize() < 20 else 16)
-        fmt.setFontWeight(QFont.Weight.Bold)
-        cursor.mergeCharFormat(fmt)
-
