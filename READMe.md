@@ -12,9 +12,13 @@ From the repository root, activate the project's Python environment and run:
 python main.py
 ```
 
-The application opens the canonical `The Ashen City` sample project. Use the
-File menu to open or save SQLite `.storydb` projects, import or export a native
-`.storyzip` project archive, and export a manuscript as DOCX or Markdown.
+The application opens a blank **Untitled Story** with an empty Main story arc.
+Use **File > New project** to start another blank story. To open the built-in
+`The Ashen City` example, choose **Settings > Load example project now**. You
+can also enable **Settings > Open example project on startup** to make the
+example load at launch. Use the File menu to open or save SQLite `.storydb`
+projects, import or export a native `.storyzip` project archive, and export a
+manuscript as DOCX or Markdown.
 
 ## Project files
 

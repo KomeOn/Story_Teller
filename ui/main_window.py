@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QSettings
 from PySide6.QtWidgets import (
     QFileDialog,
     QInputDialog,
@@ -17,6 +17,7 @@ from samples.sample_project import create_sample_project
 from services.project_service import ProjectService
 from services.manuscript_export import export_docx, export_markdown
 from services.project_archive import export_project_archive, import_project_archive
+from services.project_factory import create_new_project
 from services.story_editing_service import StoryEditingService
 from ui.scene_editor import SceneEditorPane
 from ui.scene_list import SceneListPane
@@ -30,7 +31,13 @@ class MainWindow(QMainWindow):
         """Initialize the window around a supplied or sample story project."""
         super().__init__(parent)
         self.project_service = ProjectService()
-        self.project = project or create_sample_project()
+        self.settings = QSettings("Story Teller", "Story Teller")
+        if project is not None:
+            self.project = project
+        elif self.settings.value("open_sample_on_startup", False, type=bool):
+            self.project = create_sample_project()
+        else:
+            self.project = create_new_project()
         self.editing = StoryEditingService(self.project, self.project_service)
         self._has_unpersisted_changes = False
         self.setWindowTitle(f"Story Teller — {self.project.project_name}")
@@ -45,6 +52,9 @@ class MainWindow(QMainWindow):
         document with one section per arc and scenes in arc order.
         """
         file_menu = self.menuBar().addMenu("&File")
+        new_action = file_menu.addAction("&New project")
+        new_action.setShortcut("Ctrl+N")
+        new_action.triggered.connect(self.new_project)
         open_action = file_menu.addAction("&Open project…")
         open_action.triggered.connect(self.open_project)
         save_action = file_menu.addAction("&Save")
@@ -61,6 +71,45 @@ class MainWindow(QMainWindow):
         export_docx_action.triggered.connect(self.export_manuscript_docx)
         export_markdown_action = file_menu.addAction("Export manuscript (Markdown)…")
         export_markdown_action.triggered.connect(self.export_manuscript_markdown)
+
+        settings_menu = self.menuBar().addMenu("&Settings")
+        self.sample_startup_action = settings_menu.addAction("Open example project on startup")
+        self.sample_startup_action.setCheckable(True)
+        self.sample_startup_action.setChecked(
+            self.settings.value("open_sample_on_startup", False, type=bool)
+        )
+        self.sample_startup_action.toggled.connect(self._set_sample_startup_preference)
+        settings_menu.addSeparator()
+        load_sample_action = settings_menu.addAction("Load example project now")
+        load_sample_action.triggered.connect(self.load_example_project)
+
+    def _set_sample_startup_preference(self, enabled: bool) -> None:
+        """Persist whether future launches should open the sample story."""
+        self.settings.setValue("open_sample_on_startup", enabled)
+
+    def new_project(self) -> None:
+        """Start a clean project after resolving unsaved work."""
+        if not self._resolve_unsaved_changes():
+            return
+        self.project_service.close()
+        self.project_service = ProjectService()
+        self.project = create_new_project()
+        self.editing = StoryEditingService(self.project, self.project_service)
+        self._has_unpersisted_changes = False
+        self.setWindowTitle(f"Story Teller — {self.project.project_name}")
+        self._build_workspace()
+
+    def load_example_project(self) -> None:
+        """Replace the active project with the built-in sample after prompting."""
+        if not self._resolve_unsaved_changes():
+            return
+        self.project_service.close()
+        self.project_service = ProjectService()
+        self.project = create_sample_project()
+        self.editing = StoryEditingService(self.project, self.project_service)
+        self._has_unpersisted_changes = False
+        self.setWindowTitle(f"Story Teller — {self.project.project_name}")
+        self._build_workspace()
 
     def _build_workspace(self) -> None:
         """Build the coordinated outline, editor, and graph panes."""
