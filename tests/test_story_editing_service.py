@@ -33,6 +33,30 @@ def test_scene_edits_and_created_scenes_survive_database_round_trip(tmp_path) ->
         reopened.close()
 
 
+def test_dialogue_edits_survive_database_round_trip(tmp_path) -> None:
+    """Persist structured speaker lines and verify them after reopening."""
+    project = create_sample_project()
+    persistence = ProjectService()
+    database_path = tmp_path / "dialogue.storydb"
+    persistence.create(database_path, project)
+    editing = StoryEditingService(project, persistence)
+
+    expected = [
+        {"speaker": "Mira", "text": "We should go."},
+        {"speaker": "Dira", "text": "Not yet."},
+    ]
+    editing.update_dialogues("scene-1", expected)
+    persistence.close()
+
+    reopened = ProjectService()
+    try:
+        loaded = reopened.open(database_path)
+        scene = next(scene for scene in loaded.scenes if scene.scenes_id == "scene-1")
+        assert scene.scenes_dialogues == expected
+    finally:
+        reopened.close()
+
+
 def test_diversion_edits_keep_main_arc_sequence_independent(tmp_path) -> None:
     """Verify diversion operations preserve the main arc's scene sequence."""
     project = create_sample_project()

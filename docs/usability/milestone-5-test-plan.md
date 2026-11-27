@@ -27,10 +27,13 @@ about usability, not evidence of market demand.
 Read this task to the participant:
 
 > You are writing a story with a main plot and a parallel storyline. Open the
-> sample story, revise the prose of one scene, create a diversion from a main
-> story scene, add a scene to that diversion, set a later return point, save the
-> working project, export a manuscript, and make a portable project archive.
-> Show me how you would find and reopen the scene you just edited.
+> sample story, revise the prose of one scene, add a dialogue line for a
+> character and confirm it remains with that scene, create a diversion from a
+> main story scene, add a scene to that diversion, set a later return point,
+> save the working project, export a manuscript, and make a portable project
+> archive. Read the selected scene. Explain the difference between its short
+> scene description and its action prose, then add an action direction between
+> two character lines and confirm the scene view shows them in that order.
 
 Do not direct the participant to specific buttons. If a requested workflow is
 not available in the current build, record it as a product gap rather than
@@ -41,6 +44,12 @@ coaching around it.
 - Whether each task was completed independently, completed with help, or not
   completed.
 - Time to first successful scene edit and total task time.
+- Whether the participant can add, edit, and remove structured dialogue and
+  choose a character as speaker.
+- Whether the participant understands that blank-speaker lines are action
+  directions and can place them between spoken lines.
+- Whether the participant distinguishes the short scene description from the
+  scene's action prose.
 - Misclicks, dead ends, terminology confusion, and points where the participant
   expected a different result.
 - Whether the participant understood that the diversion has its own ordering
@@ -53,13 +62,16 @@ coaching around it.
 
 1. What did you expect the diversion to do to the main story sequence?
 2. Which part of creating or reconnecting the diversion was unclear?
-3. Which export would you use, and what did you expect it to contain?
-4. What is the first change you would make to this workflow?
+3. What is the difference between the scene description and action prose?
+4. Which export would you use, and what did you expect it to contain?
+5. What is the first change you would make to this workflow?
 
 ## Completion measure
 
 Count a participant as completing the core workflow only if they independently
-edit and save prose, create and populate a diversion, set its return point,
-reopen the edited scene, export a manuscript, and export a native archive.
+edit and save prose and structured dialogue, distinguish the scene summary
+from action prose, place an action direction between dialogue lines, create
+and populate a diversion, set its return point, reopen the edited scene,
+export a manuscript, and export a native archive.
 Report task completion alongside observed problems; do not treat the 4/5 target
 as proof that the product has market demand.

@@ -37,6 +37,13 @@ separate section. Scene dialogue and prose are included; planning descriptions,
 tags, character records, and graph relationships are preserved by the native
 project archive instead.
 
+Each selected scene has a **Read scene** view and an **Edit scene** view. The
+reader shows only that scene. The short **Scene description** is its outline
+summary; **Opening action / prose** is the narrative text. Add the remaining
+script lines in order. Choose a character (or type a speaker name) for
+dialogue; leave the speaker blank for an italicized action or stage direction.
+The read view follows the selected scene and updates as you edit.
+
 ## Native project archives
 
 Choose **File > Export project archive…** to create a `.storyzip` file. Choose

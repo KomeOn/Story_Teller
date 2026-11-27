@@ -29,6 +29,13 @@ class StoryEditingService:
         scene.scenes_prose = prose
         self._save()
 
+    def update_dialogues(self, scene_id: str, dialogues: list[dict[str, str]]) -> None:
+        """Replace a scene's structured speaker lines and persist the project."""
+        scene = self._scene(scene_id)
+        before = deepcopy(self.project)
+        scene.scenes_dialogues = deepcopy(dialogues)
+        self._save_or_restore(before)
+
     def rename_scene(self, scene_id: str, name: str) -> None:
         """Rename a scene without changing its stable ID.
 

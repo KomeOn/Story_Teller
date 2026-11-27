@@ -254,6 +254,8 @@ These criteria define graph and outline rendering, navigation, and selection onl
 
 - [x] A single application window coordinates the outline, prose editor, graph, and active project.
 - [x] Scene prose and titles edit the canonical `StoryProject` by stable scene ID and save through the SQLite project service.
+- [x] Scene dialogue can be added, edited, and removed as structured speaker/text rows; project characters are available as speaker choices.
+- [x] A read-only, screenplay-style view displays only the selected scene, with action directions and speaker lines in order.
 - [x] The editor reports in-memory, saved, and failed-save states; unsaved in-memory work is offered for saving before opening or closing.
 - [x] The MVP editor uses plain text, so visible formatting controls do not promise formatting that storage cannot preserve.
 - [x] Writers can create scenes, create diversions from main-story scenes, add scenes to arcs, set or clear optional return points, and move scenes within an arc.
@@ -289,6 +291,9 @@ Verification: `story_board/Scripts/python.exe -m pytest -q` — 67 tests passed.
    issues are recorded. This is prototype usability evidence, not market proof.
 8. User documentation explains manuscript contents, archive behavior, and
    current limitations.
+9. The selected-scene reader shows only that scene. It labels the outline
+   summary separately from opening action, then displays speaker lines and
+   blank-speaker action directions in their authored order.
 
 ### Task status
 
@@ -298,6 +303,8 @@ Verification: `story_board/Scripts/python.exe -m pytest -q` — 67 tests passed.
 - [x] File menu integration with safe validation and project replacement flow.
 - [x] Export, archive, and UI automated tests.
 - [x] User documentation and writer usability session materials.
+- [x] Scene editor supports structured dialogue rows with character speaker choices and manuscript export.
+- [x] Selected-scene script reader separates the scene summary from ordered dialogue and action directions.
 - [ ] Conduct five writer sessions and record the actual results in
   `docs/usability/milestone-5-findings.md`.
 

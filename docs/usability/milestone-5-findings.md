@@ -11,6 +11,7 @@ sessions. Do not fill in participant results until sessions have taken place.
 - Most successful step:
 - Most confusing step:
 - Export/archive understanding:
+- Scene description vs. action prose understanding:
 - Highest-priority change:
 
 ## Anonymized session notes

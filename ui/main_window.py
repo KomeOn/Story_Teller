@@ -73,6 +73,7 @@ class MainWindow(QMainWindow):
         self.story_graph.scene_selected.connect(self.scene_list.select_scene)
         self.story_graph.scene_selected.connect(self.scene_editor.load_scene)
         self.scene_editor.scene_changed.connect(self._save_prose)
+        self.scene_editor.dialogues_changed.connect(self._save_dialogues)
         self.scene_editor.scene_renamed.connect(self._rename_scene)
         self.scene_list.add_scene_requested.connect(self.add_scene)
         self.scene_list.create_diversion_requested.connect(self.create_diversion)
@@ -102,6 +103,24 @@ class MainWindow(QMainWindow):
             if persisted:
                 self._has_unpersisted_changes = False
             elif previous != prose:
+                self._has_unpersisted_changes = True
+            self.scene_editor.set_save_result(
+                True,
+                "Saved" if persisted else "In memory — use File > Save As",
+            )
+        except Exception as error:
+            self._has_unpersisted_changes = True
+            self.scene_editor.set_save_result(False, f"Save failed: {error}")
+
+    def _save_dialogues(self, scene_id: str, dialogues: list[dict[str, str]]) -> None:
+        """Update structured dialogue and report whether it reached disk."""
+        try:
+            previous = next(scene.scenes_dialogues for scene in self.project.scenes if scene.scenes_id == scene_id)
+            self.editing.update_dialogues(scene_id, dialogues)
+            persisted = self.project_service.current_project is not None
+            if persisted:
+                self._has_unpersisted_changes = False
+            elif previous != dialogues:
                 self._has_unpersisted_changes = True
             self.scene_editor.set_save_result(
                 True,

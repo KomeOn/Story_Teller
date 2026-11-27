@@ -34,6 +34,30 @@ def test_editor_updates_project_and_saved_database(qapp, tmp_path) -> None:
         window.close()
 
 
+def test_editor_adds_and_saves_character_dialogue(qapp) -> None:
+    """Expose character names as speaker choices and save dialogue rows."""
+    project = create_sample_project()
+    window = MainWindow(project)
+    try:
+        window.scene_editor.load_scene("scene-1")
+        initial_rows = window.scene_editor.dialogue_table.rowCount()
+        window.scene_editor.add_dialogue_button.click()
+        row = window.scene_editor.dialogue_table.rowCount() - 1
+        speaker = window.scene_editor.dialogue_table.cellWidget(row, 0)
+        assert speaker.isEditable()
+        assert speaker.findText("Mira") >= 0
+        speaker.setCurrentText("Mira")
+        window.scene_editor.dialogue_table.item(row, 1).setText("We should go.")
+        window.scene_editor.save_current()
+
+        assert window.project.scenes[0].scenes_dialogues[initial_rows] == {
+            "speaker": "Mira",
+            "text": "We should go.",
+        }
+    finally:
+        window.close()
+
+
 def test_new_scene_refreshes_outline_graph_and_editor(qapp) -> None:
     """Verify a newly added scene appears and opens in every pane."""
     project = create_sample_project()
