@@ -104,6 +104,20 @@ class StoryEditingService:
         self._save_or_restore(before)
         return scene
 
+    def assign_scene_to_arc(self, arc_id: str, scene_id: str) -> None:
+        """Assign an existing unassigned scene to an arc and persist it."""
+        before = deepcopy(self.project)
+        Diversion(self.project).assign_existing_scene_to_arc(arc_id, scene_id)
+        self._save_or_restore(before)
+
+    def move_scene_to_arc(self, source_arc_id: str, destination_arc_id: str, scene_id: str) -> None:
+        """Move an existing scene between arcs and persist the new order."""
+        before = deepcopy(self.project)
+        Diversion(self.project).move_scene_between_arcs(
+            source_arc_id, destination_arc_id, scene_id
+        )
+        self._save_or_restore(before)
+
     def create_diversion(self, name: str, entry_scene_id: str) -> StoryArc:
         """Create a diversion arc linked to a scene in the main arc.
 
@@ -139,6 +153,24 @@ class StoryEditingService:
         Diversion(self.project).add_scene_to_diversion(diversion.arcs_id, scene)
         self._save_or_restore(before)
         return diversion, scene
+
+    def create_diversion_with_existing_scene(
+        self, name: str, entry_scene_id: str, scene_id: str
+    ) -> StoryArc:
+        """Create a diversion and place an existing unassigned scene in it."""
+        name = name.strip()
+        if not name:
+            raise ValueError("Diversion name cannot be empty")
+
+        before = deepcopy(self.project)
+        try:
+            diversion = Diversion(self.project).create_diversion(name, entry_scene_id)
+            Diversion(self.project).assign_existing_scene_to_arc(diversion.arcs_id, scene_id)
+            self._save()
+        except Exception:
+            self._restore(before)
+            raise
+        return diversion
 
     def set_return_point(self, diversion_arc_id: str, return_scene_id: str | None) -> None:
         """Set or clear a diversion return point and persist the change.
