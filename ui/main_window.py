@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QSplitter,
 )
 
+from domain.models import ArcType
 from samples.sample_project import create_sample_project
 from services.project_service import ProjectService
 from services.manuscript_export import export_docx, export_markdown
@@ -123,9 +124,11 @@ class MainWindow(QMainWindow):
         self.story_graph.scene_selected.connect(self.scene_editor.load_scene)
         self.scene_editor.scene_changed.connect(self._save_prose)
         self.scene_editor.dialogues_changed.connect(self._save_dialogues)
+        self.scene_editor.description_changed.connect(self._save_description)
         self.scene_editor.scene_renamed.connect(self._rename_scene)
         self.scene_list.add_scene_requested.connect(self.add_scene)
         self.scene_list.create_diversion_requested.connect(self.create_diversion)
+        self.scene_list.rename_arc_requested.connect(self.rename_arc)
         self.scene_list.set_return_requested.connect(self.set_return_point)
         self.scene_list.clear_return_requested.connect(self.clear_return_point)
         self.scene_list.reorder_scene_requested.connect(self.reorder_scene)
@@ -179,6 +182,29 @@ class MainWindow(QMainWindow):
             self._has_unpersisted_changes = True
             self.scene_editor.set_save_result(False, f"Save failed: {error}")
 
+    def _save_description(self, scene_id: str, description: str) -> None:
+        """Persist the scene summary and refresh its outline and graph labels."""
+        try:
+            previous = next(
+                scene.scenes_description for scene in self.project.scenes
+                if scene.scenes_id == scene_id
+            )
+            self.editing.update_description(scene_id, description)
+            persisted = self.project_service.current_project is not None
+            if persisted:
+                self._has_unpersisted_changes = False
+            elif previous != description:
+                self._has_unpersisted_changes = True
+            self.scene_list.update_scene_description(scene_id, description)
+            self.story_graph.update_scene_description(scene_id, description)
+            self.scene_editor.set_save_result(
+                True,
+                "Saved" if persisted else "In memory — use File > Save As",
+            )
+        except Exception as error:
+            self._has_unpersisted_changes = True
+            self.scene_editor.set_save_result(False, f"Save failed: {error}")
+
     def _rename_scene(self, scene_id: str, name: str) -> None:
         """Rename a scene and refresh every view, restoring the old title on error."""
         try:
@@ -203,9 +229,12 @@ class MainWindow(QMainWindow):
                 current_arc_id = parent.data(0, Qt.ItemDataRole.UserRole + 1) if parent else None
             elif item.data(0, Qt.ItemDataRole.UserRole) == "group":
                 current_arc_id = item.data(0, Qt.ItemDataRole.UserRole + 1)
-        labels = ["Unassigned"] + [f"{arc.arcs_name} ({arc.arcs_id})" for arc in self.project.arcs]
+        create_diversion_label = "Create new diversion arc…"
+        labels = ["Unassigned", create_diversion_label] + [
+            f"{arc.arcs_name} ({arc.arcs_id})" for arc in self.project.arcs
+        ]
         selected_index = next(
-            (index + 1 for index, arc in enumerate(self.project.arcs) if arc.arcs_id == current_arc_id),
+            (index + 2 for index, arc in enumerate(self.project.arcs) if arc.arcs_id == current_arc_id),
             0,
         )
         choice, ok = QInputDialog.getItem(self, "Add scene", "Add to arc", labels, selected_index, False)
@@ -214,14 +243,50 @@ class MainWindow(QMainWindow):
         if choice == "Unassigned":
             arc_id = None
             after_scene_id = None
+        elif choice == create_diversion_label:
+            main_arc = next(
+                (arc for arc in self.project.arcs if arc.arc_type is ArcType.MAIN),
+                None,
+            )
+            if main_arc is None or not main_arc.scene_ids_in_order:
+                QMessageBox.information(
+                    self,
+                    "Add a main-story scene first",
+                    "A diversion must branch from a scene in Main story. Add a scene to Main story first, then create the diversion.",
+                )
+                return
+            diversion_name, ok = QInputDialog.getText(
+                self, "Create diversion", "Diversion name"
+            )
+            if not ok or not diversion_name.strip():
+                return
+            entry_choices = [
+                self._scene_label(scene_id) for scene_id in main_arc.scene_ids_in_order
+            ]
+            entry_index = main_arc.scene_ids_in_order.index(after_scene_id) if after_scene_id in main_arc.scene_ids_in_order else 0
+            entry_choice, ok = QInputDialog.getItem(
+                self, "Choose diversion entry", "Branch from", entry_choices, entry_index, False
+            )
+            if not ok:
+                return
+            entry_scene_id = entry_choice.rsplit(" [", 1)[-1].rstrip("]")
+            arc_id = None
+            after_scene_id = None
         else:
-            arc_id = self.project.arcs[labels.index(choice) - 1].arcs_id
+            arc_id = self.project.arcs[labels.index(choice) - 2].arcs_id
             if arc_id != current_arc_id:
                 after_scene_id = None
         name, ok = QInputDialog.getText(self, "New scene", "Scene title")
         if not ok:
             return
         try:
+            if choice == create_diversion_label:
+                _arc, scene = self.editing.create_diversion_with_scene(
+                    diversion_name, entry_scene_id, name
+                )
+                self._record_operation_saved_state()
+                self._refresh_views(scene.scenes_id)
+                return
             scene = self.editing.create_scene(name, arc_id, after_scene_id)
             self._record_operation_saved_state()
             self._refresh_views(scene.scenes_id)
@@ -242,6 +307,24 @@ class MainWindow(QMainWindow):
         except Exception as error:
             QMessageBox.warning(self, "Could not create diversion", str(error))
             self._refresh_views(entry_scene_id)
+
+    def rename_arc(self, arc_id: str) -> None:
+        """Prompt for a new arc name and refresh the outline and narrative map."""
+        arc = next((arc for arc in self.project.arcs if arc.arcs_id == arc_id), None)
+        if arc is None:
+            return
+        name, ok = QInputDialog.getText(
+            self, "Rename arc", "Arc name", text=arc.arcs_name
+        )
+        if not ok:
+            return
+        try:
+            self.editing.rename_arc(arc_id, name)
+            self._record_operation_saved_state()
+            self._refresh_views(self.scene_editor._active_scene)
+        except Exception as error:
+            QMessageBox.warning(self, "Could not rename arc", str(error))
+            self._refresh_views(self.scene_editor._active_scene)
 
     def set_return_point(self, diversion_arc_id: str, _scene_id: str) -> None:
         """Choose a valid later main-arc scene as a diversion's return point."""

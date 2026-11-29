@@ -294,6 +294,8 @@ Verification: `story_board/Scripts/python.exe -m pytest -q` — 67 tests passed.
 9. The selected-scene reader shows only that scene. It labels the outline
    summary separately from opening action, then displays speaker lines and
    blank-speaker action directions in their authored order.
+10. The editor lets writers update the short scene description independently
+    of prose and provides a direct **Add action direction** control.
 
 ### Task status
 
@@ -305,6 +307,7 @@ Verification: `story_board/Scripts/python.exe -m pytest -q` — 67 tests passed.
 - [x] User documentation and writer usability session materials.
 - [x] Scene editor supports structured dialogue rows with character speaker choices and manuscript export.
 - [x] Selected-scene script reader separates the scene summary from ordered dialogue and action directions.
+- [x] Scene descriptions can be edited independently, and action directions have a dedicated insert control.
 - [ ] Conduct five writer sessions and record the actual results in
   `docs/usability/milestone-5-findings.md`.
 

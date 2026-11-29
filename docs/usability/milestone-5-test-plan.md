@@ -27,9 +27,10 @@ about usability, not evidence of market demand.
 Read this task to the participant:
 
 > You are writing a story with a main plot and a parallel storyline. Open the
-> sample story, revise the prose of one scene, add a dialogue line for a
-> character and confirm it remains with that scene, create a diversion from a
-> main story scene, add a scene to that diversion, set a later return point,
+> sample story, revise the prose and short scene description of one scene,
+> add a dialogue line for a character and confirm it remains with that scene,
+> create a diversion from a main story scene, add a scene to that diversion,
+> set a later return point,
 > save the working project, export a manuscript, and make a portable project
 > archive. Read the selected scene. Explain the difference between its short
 > scene description and its action prose, then add an action direction between
@@ -50,6 +51,10 @@ coaching around it.
   directions and can place them between spoken lines.
 - Whether the participant distinguishes the short scene description from the
   scene's action prose.
+- Whether the participant can edit the short description and understands that
+  the change affects the outline summary rather than the scene prose.
+- Whether the participant notices and understands the **Add action direction**
+  control.
 - Misclicks, dead ends, terminology confusion, and points where the participant
   expected a different result.
 - Whether the participant understood that the diversion has its own ordering

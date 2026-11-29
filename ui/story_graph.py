@@ -537,6 +537,13 @@ class StoryGraphPane(QWidget):
         if selected:
             self.focus_scene(selected)
 
+    def update_scene_description(self, scene_id: str, description: str) -> None:
+        """Update scene node subtitles without rebuilding the graph or selection."""
+        for node in self._nodes_by_scene_id.get(scene_id, []):
+            node.subtitle = description
+            node.setToolTip(f"{node.title}\n\n{description}" if description else node.title)
+            node.update()
+
     def _update_scene_rect(self) -> None:
         bounds = self.scene.itemsBoundingRect().adjusted(-35, -25, 45, 35)
         self.scene.setSceneRect(bounds)
