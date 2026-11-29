@@ -14,6 +14,25 @@ sessions. Do not fill in participant results until sessions have taken place.
 - Scene description vs. action prose understanding:
 - Highest-priority change:
 
+## External service-layer walkthrough (not participant evidence)
+
+An interaction log supplied from Grok reports a successful simulated workflow
+through the project services: create a project, edit prose and dialogue, add a
+diversion and return point, save, export Markdown and DOCX, export/import an
+archive, and preserve an action direction between two speaker lines.
+
+This is a reported service-layer walkthrough, not an independently verified
+run in this checkout and not a session with a writer. It does not count toward
+the five-participant target or establish UI usability. The log's note that the
+sample module was missing conflicts with this checkout, which contains
+`samples/sample_project.py`.
+
+The report identified two UI gaps that have since been addressed in the
+prototype: scene descriptions can now be edited, and **Add action direction**
+inserts a blank-speaker line directly. Participants should still be asked
+whether these controls are discoverable. Return-point visibility remains a
+candidate issue to watch during the writer sessions.
+
 ## Anonymized session notes
 
 | Participant | Independent completion | Time | Help needed | Observations |

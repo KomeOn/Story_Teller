@@ -29,6 +29,12 @@ class StoryEditingService:
         scene.scenes_prose = prose
         self._save()
 
+    def update_description(self, scene_id: str, description: str) -> None:
+        """Replace a scene's short outline description and persist the project."""
+        before = deepcopy(self.project)
+        self._scene(scene_id).scenes_description = description
+        self._save_or_restore(before)
+
     def update_dialogues(self, scene_id: str, dialogues: list[dict[str, str]]) -> None:
         """Replace a scene's structured speaker lines and persist the project."""
         scene = self._scene(scene_id)
@@ -47,6 +53,15 @@ class StoryEditingService:
             raise ValueError("Scene title cannot be empty")
         before = deepcopy(self.project)
         self._scene(scene_id).scenes_name = name
+        self._save_or_restore(before)
+
+    def rename_arc(self, arc_id: str, name: str) -> None:
+        """Rename an arc while preserving its stable ID and scene assignments."""
+        name = name.strip()
+        if not name:
+            raise ValueError("Arc name cannot be empty")
+        before = deepcopy(self.project)
+        self._arc(arc_id).arcs_name = name
         self._save_or_restore(before)
 
     def create_scene(
@@ -102,6 +117,28 @@ class StoryEditingService:
         arc = Diversion(self.project).create_diversion(name, entry_scene_id)
         self._save_or_restore(before)
         return arc
+
+    def create_diversion_with_scene(
+        self, name: str, entry_scene_id: str, scene_name: str
+    ) -> tuple[StoryArc, StoryScene]:
+        """Create a diversion and its first scene as one persisted edit."""
+        name = name.strip()
+        scene_name = scene_name.strip()
+        if not name:
+            raise ValueError("Diversion name cannot be empty")
+        if not scene_name:
+            raise ValueError("Scene title cannot be empty")
+
+        before = deepcopy(self.project)
+        diversion = Diversion(self.project).create_diversion(name, entry_scene_id)
+        scene = StoryScene(
+            scenes_id=f"scene-{uuid4().hex}",
+            scenes_name=scene_name,
+            scenes_description="",
+        )
+        Diversion(self.project).add_scene_to_diversion(diversion.arcs_id, scene)
+        self._save_or_restore(before)
+        return diversion, scene
 
     def set_return_point(self, diversion_arc_id: str, return_scene_id: str | None) -> None:
         """Set or clear a diversion return point and persist the change.

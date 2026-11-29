@@ -1,6 +1,6 @@
 """Project-backed outline for navigating story arcs and scenes.
 
-Arc rows follow ``StoryProject.arcs`` and each scene group follows the arc's
+Main arc rows precede diversion rows, and each scene group follows the arc's
 ``scene_ids_in_order``. Scene selection signals carry stable scene IDs, so
 duplicate titles do not make navigation ambiguous.
 
@@ -54,6 +54,7 @@ class SceneListPane(QWidget):
     scene_selected = Signal(str)
     add_scene_requested = Signal()
     create_diversion_requested = Signal(str)
+    rename_arc_requested = Signal(str)
     set_return_requested = Signal(str, str)
     clear_return_requested = Signal(str)
     reorder_scene_requested = Signal(str, str, int)
@@ -159,7 +160,12 @@ class SceneListPane(QWidget):
         self.project_title.setText(self.project.project_name)
         self.project_meta.setText(f"{len(self.project.scenes)} scenes  ·  {len(self.project.arcs)} arcs")
         selected = None
-        for arc in self.project.arcs:
+        ordered_arcs = [
+            arc for arc in self.project.arcs if arc.arc_type is ArcType.MAIN
+        ] + [
+            arc for arc in self.project.arcs if arc.arc_type is ArcType.DIVERSION
+        ]
+        for arc in ordered_arcs:
             is_diversion = arc.arc_type.name == "DIVERSION"
             group = self._add_group(
                 self.tree,
@@ -210,6 +216,16 @@ class SceneListPane(QWidget):
         self._populate_project()
         if selected_scene_id:
             self.select_scene(selected_scene_id)
+
+    def update_scene_description(self, scene_id: str, description: str) -> None:
+        """Update a scene's summary tooltip without disturbing outline selection."""
+        pending = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+        while pending:
+            item = pending.pop()
+            if item.data(0, Qt.ItemDataRole.UserRole) == scene_id:
+                item.setData(0, Qt.ItemDataRole.UserRole + 1, description)
+                item.setToolTip(0, description)
+            pending.extend(item.child(i) for i in range(item.childCount()))
 
     def _add_group(
         self, parent: QTreeWidget | QTreeWidgetItem, title: str, accent: str | None = None
@@ -319,9 +335,15 @@ class SceneListPane(QWidget):
         if item_type == "group":
             arc_id = item.data(0, Qt.ItemDataRole.UserRole + 1)
             arc = next((arc for arc in self.project.arcs if arc.arcs_id == arc_id), None)
-            if arc is None or arc.arc_type is not ArcType.DIVERSION:
+            if arc is None:
                 return
             menu = QMenu(self)
+            rename = menu.addAction("Rename arc…")
+            rename.triggered.connect(lambda: self.rename_arc_requested.emit(arc_id))
+            if arc.arc_type is ArcType.MAIN:
+                menu.exec(self.tree.viewport().mapToGlobal(position))
+                return
+            menu.addSeparator()
             action = menu.addAction("Set diversion return point…")
             action.triggered.connect(lambda: self.set_return_requested.emit(arc_id, ""))
             link = next((link for link in self.project.diversion_links if link.destination_arc_id == arc_id), None)
