@@ -12,6 +12,25 @@ From the repository root, activate the project's Python environment and run:
 python main.py
 ```
 
+## Build a portable Windows app
+
+On Windows, install the project dependencies once, then build the self-contained
+portable application folder:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+.\build-portable.ps1
+```
+
+Copy the resulting `dist\StoryTeller` folder to another Windows computer and
+run `StoryTeller.exe`. Python does not need to be installed on the target
+computer. Keep the whole folder together when moving it; it contains the Qt
+runtime and the database schema. The app stores project files wherever you
+choose to save them, so back up those `.storydb` files separately. The build
+must be produced on Windows for Windows computers.
+
 The application opens a blank **Untitled Story** with an empty Main story arc.
 Use **File > New project** to start another blank story. To open the built-in
 `The Ashen City` example, choose **Settings > Load example project now**. You
