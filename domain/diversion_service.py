@@ -257,6 +257,36 @@ class Diversion:
         self.project_pointer.scenes.append(scene)
         arc.scene_ids_in_order.insert(insert_at, scene.scenes_id)
 
+    def assign_existing_scene_to_arc(self, arc_id: str, scene_id: str) -> None:
+        """Assign an existing unassigned scene to an arc without duplicating it."""
+        arc = self.__find_arc(arc_id)
+        self.__find_scene(scene_id)
+        if any(scene_id in item.scene_ids_in_order for item in self.project_pointer.arcs):
+            raise ValueError("The scene is already assigned to an arc")
+        arc.scene_ids_in_order.append(scene_id)
+
+    def move_scene_between_arcs(
+        self, source_arc_id: str, destination_arc_id: str, scene_id: str
+    ) -> None:
+        """Move a scene between arcs while preserving its project record."""
+        source = self.__find_arc(source_arc_id)
+        destination = self.__find_arc(destination_arc_id)
+        self.__find_scene(scene_id)
+        if source.arcs_id == destination.arcs_id:
+            raise ValueError("Choose a different destination arc")
+        if source.scene_ids_in_order.count(scene_id) != 1:
+            raise ValueError("The scene must occur exactly once in its source arc")
+        if scene_id in destination.scene_ids_in_order:
+            raise ValueError("The scene is already in the destination arc")
+        if source.arc_type is ArcType.MAIN and any(
+            link.entry_scene_id == scene_id or link.return_scene_id == scene_id
+            for link in self.project_pointer.diversion_links
+        ):
+            raise ValueError("A scene anchoring a diversion link cannot leave the main arc")
+
+        source.scene_ids_in_order.remove(scene_id)
+        destination.scene_ids_in_order.append(scene_id)
+
     def add_scene_to_diversion(
         self,
         diversion_arc_id: str,
