@@ -55,6 +55,9 @@ class SceneListPane(QWidget):
     add_scene_requested = Signal()
     create_diversion_requested = Signal(str)
     rename_arc_requested = Signal(str)
+    assign_scene_requested = Signal(str)
+    create_arc_from_unassigned_requested = Signal(str)
+    move_scene_to_arc_requested = Signal(str, str)
     set_return_requested = Signal(str, str)
     clear_return_requested = Signal(str)
     reorder_scene_requested = Signal(str, str, int)
@@ -360,7 +363,21 @@ class SceneListPane(QWidget):
         arc_id = group.data(0, Qt.ItemDataRole.UserRole + 1) if group else None
         arc = next((arc for arc in self.project.arcs if arc.arcs_id == arc_id), None)
         menu = QMenu(self)
+        if arc is None:
+            assign = menu.addAction("Assign to arc…")
+            assign.triggered.connect(lambda: self.assign_scene_requested.emit(scene_id))
+            create_arc = menu.addAction("Create new arc with this scene…")
+            create_arc.triggered.connect(
+                lambda: self.create_arc_from_unassigned_requested.emit(scene_id)
+            )
+            menu.exec(self.tree.viewport().mapToGlobal(position))
+            return
         if arc is not None:
+            move = menu.addAction("Move to another arc…")
+            move.triggered.connect(
+                lambda: self.move_scene_to_arc_requested.emit(arc_id, scene_id)
+            )
+            menu.addSeparator()
             if arc.arc_type is ArcType.MAIN:
                 action = menu.addAction("Create diversion from this scene")
                 action.triggered.connect(lambda: self.create_diversion_requested.emit(scene_id))

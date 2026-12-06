@@ -129,6 +129,11 @@ class MainWindow(QMainWindow):
         self.scene_list.add_scene_requested.connect(self.add_scene)
         self.scene_list.create_diversion_requested.connect(self.create_diversion)
         self.scene_list.rename_arc_requested.connect(self.rename_arc)
+        self.scene_list.assign_scene_requested.connect(self.assign_scene_to_arc)
+        self.scene_list.create_arc_from_unassigned_requested.connect(
+            self.create_arc_from_unassigned_scene
+        )
+        self.scene_list.move_scene_to_arc_requested.connect(self.move_scene_to_arc)
         self.scene_list.set_return_requested.connect(self.set_return_point)
         self.scene_list.clear_return_requested.connect(self.clear_return_point)
         self.scene_list.reorder_scene_requested.connect(self.reorder_scene)
@@ -325,6 +330,67 @@ class MainWindow(QMainWindow):
         except Exception as error:
             QMessageBox.warning(self, "Could not rename arc", str(error))
             self._refresh_views(self.scene_editor._active_scene)
+
+    def assign_scene_to_arc(self, scene_id: str) -> None:
+        """Choose an arc for an unassigned scene and persist the assignment."""
+        if not self.project.arcs:
+            QMessageBox.information(self, "No arcs available", "Create an arc before assigning this scene.")
+            return
+        choices = [f"{arc.arcs_name} ({arc.arcs_id})" for arc in self.project.arcs]
+        choice, ok = QInputDialog.getItem(self, "Assign scene to arc", "Arc", choices, 0, False)
+        if not ok:
+            return
+        arc_id = self.project.arcs[choices.index(choice)].arcs_id
+        self._perform_edit(lambda: self.editing.assign_scene_to_arc(arc_id, scene_id), scene_id)
+
+    def move_scene_to_arc(self, source_arc_id: str, scene_id: str) -> None:
+        """Choose a destination arc and move the selected scene into it."""
+        arcs = [arc for arc in self.project.arcs if arc.arcs_id != source_arc_id]
+        if not arcs:
+            QMessageBox.information(self, "No other arcs", "Create another arc before moving this scene.")
+            return
+        choices = [f"{arc.arcs_name} ({arc.arcs_id})" for arc in arcs]
+        choice, ok = QInputDialog.getItem(self, "Move scene to arc", "Destination arc", choices, 0, False)
+        if not ok:
+            return
+        destination_arc_id = arcs[choices.index(choice)].arcs_id
+        self._perform_edit(
+            lambda: self.editing.move_scene_to_arc(
+                source_arc_id, destination_arc_id, scene_id
+            ),
+            scene_id,
+        )
+
+    def create_arc_from_unassigned_scene(self, scene_id: str) -> None:
+        """Create a diversion arc and move the selected unassigned scene into it."""
+        main_arc = next(
+            (arc for arc in self.project.arcs if arc.arc_type is ArcType.MAIN), None
+        )
+        if main_arc is None or not main_arc.scene_ids_in_order:
+            QMessageBox.information(
+                self,
+                "Add a main-story scene first",
+                "A new diversion arc must branch from a scene in Main story. Add a main-story scene first.",
+            )
+            return
+        name, ok = QInputDialog.getText(
+            self, "Create new arc", "Diversion arc name"
+        )
+        if not ok or not name.strip():
+            return
+        entry_choices = [self._scene_label(item) for item in main_arc.scene_ids_in_order]
+        entry_choice, ok = QInputDialog.getItem(
+            self, "Choose arc entry", "Branch from", entry_choices, 0, False
+        )
+        if not ok:
+            return
+        entry_scene_id = entry_choice.rsplit(" [", 1)[-1].rstrip("]")
+        self._perform_edit(
+            lambda: self.editing.create_diversion_with_existing_scene(
+                name, entry_scene_id, scene_id
+            ),
+            scene_id,
+        )
 
     def set_return_point(self, diversion_arc_id: str, _scene_id: str) -> None:
         """Choose a valid later main-arc scene as a diversion's return point."""
