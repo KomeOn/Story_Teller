@@ -6,6 +6,8 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 from samples.sample_project import create_sample_project
 from ui.main_window import MainWindow
 from services.project_archive import export_project_archive
+from services.project_factory import create_new_project
+from services.project_service import ProjectService
 
 
 def test_editor_updates_project_and_saved_database(qapp, tmp_path) -> None:
@@ -55,6 +57,7 @@ def test_editor_adds_and_saves_character_dialogue(qapp) -> None:
             "text": "We should go.",
         }
     finally:
+        window._has_unpersisted_changes = False
         window.close()
 
 
@@ -71,6 +74,7 @@ def test_new_scene_refreshes_outline_graph_and_editor(qapp) -> None:
         assert window.scene_editor._active_scene == scene.scenes_id
         assert window.scene_list.tree.currentItem().data(0, Qt.ItemDataRole.UserRole) == scene.scenes_id
     finally:
+        window._has_unpersisted_changes = False
         window.close()
 
 
@@ -125,4 +129,107 @@ def test_import_invalid_archive_keeps_active_project(qapp, tmp_path, monkeypatch
         window.import_project_archive()
         assert window.project is original
     finally:
+        window.close()
+
+
+def test_save_as_uses_database_filename_as_project_title(qapp, tmp_path, monkeypatch) -> None:
+    """Save As adopts the chosen filename in the model and visible panes."""
+    window = MainWindow(create_sample_project())
+    destination = tmp_path / "My Draft.storydb"
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(destination), "")
+    )
+    try:
+        assert window.save_project_as()
+
+        assert destination.exists()
+        assert window.project.project_name == "My Draft"
+        assert window.windowTitle() == "Story Teller — My Draft"
+        assert window.scene_list.project_title.text() == "My Draft"
+        assert window.project_service.current_project.project_name == "My Draft"
+        assert not window._has_unpersisted_changes
+    finally:
+        window.project_service.close()
+        window.close()
+
+
+def test_save_as_restores_project_title_when_creation_fails(qapp, tmp_path, monkeypatch) -> None:
+    """A failed Save As does not leave the in-memory title partially changed."""
+    window = MainWindow(create_sample_project())
+    original_title = window.project.project_name
+    monkeypatch.setattr(
+        QFileDialog,
+        "getSaveFileName",
+        lambda *args, **kwargs: (str(tmp_path / "Existing.storydb"), ""),
+    )
+    monkeypatch.setattr(
+        window.project_service,
+        "create",
+        lambda *args, **kwargs: (_ for _ in ()).throw(FileExistsError("already exists")),
+    )
+    monkeypatch.setattr(QMessageBox, "critical", lambda *args, **kwargs: QMessageBox.StandardButton.Ok)
+    try:
+        assert not window.save_project_as()
+
+        assert window.project.project_name == original_title
+        assert window.windowTitle() == f"Story Teller — {original_title}"
+        assert window.scene_list.project_title.text() == original_title
+        assert window.project_service.current_project is None
+    finally:
+        window.close()
+
+
+def test_open_project_uses_filename_for_untitled_project(qapp, tmp_path, monkeypatch) -> None:
+    """Opening a database named Untitled Story displays its filename stem."""
+    source = ProjectService()
+    database_path = tmp_path / "My Draft.storydb"
+    source.create(database_path, create_sample_project())
+    source.close()
+    # Simulate a legacy database whose stored title was never customized.
+    legacy = ProjectService()
+    project = legacy.open(database_path)
+    project.project_name = "Untitled Story"
+    legacy.save(project)
+    legacy.close()
+
+    window = MainWindow(create_new_project())
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda *args, **kwargs: (str(database_path), ""),
+    )
+    try:
+        window.open_project()
+
+        assert window.project.project_name == "My Draft"
+        assert window.windowTitle() == "Story Teller — My Draft"
+        assert window.scene_editor._active_scene == "scene-1"
+        assert not window._has_unpersisted_changes
+    finally:
+        window.project_service.close()
+        window.close()
+
+
+def test_open_project_preserves_custom_project_title(qapp, tmp_path, monkeypatch) -> None:
+    """Opening a named project does not replace its title with the file stem."""
+    source = ProjectService()
+    database_path = tmp_path / "different-file-name.storydb"
+    project = create_sample_project()
+    project.project_name = "Story Title"
+    source.create(database_path, project)
+    source.close()
+
+    window = MainWindow(create_new_project())
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda *args, **kwargs: (str(database_path), ""),
+    )
+    try:
+        window.open_project()
+
+        assert window.project.project_name == "Story Title"
+        assert window.windowTitle() == "Story Teller — Story Title"
+    finally:
+        window.project_service.close()
         window.close()

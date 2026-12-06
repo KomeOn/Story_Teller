@@ -469,14 +469,18 @@ class MainWindow(QMainWindow):
         destination = Path(path)
         if destination.suffix.lower() != ".storydb":
             destination = destination.with_suffix(".storydb")
+        previous_name = self.project.project_name
         try:
+            self.project.project_name = destination.stem
             self.project_service.create(destination, self.project)
             self.editing = StoryEditingService(self.project, self.project_service)
             self._has_unpersisted_changes = False
             self.setWindowTitle(f"Story Teller — {self.project.project_name}")
+            self.scene_list.project_title.setText(self.project.project_name)
             self.scene_editor.set_save_result(True, "Saved")
             return True
         except Exception as error:
+            self.project.project_name = previous_name
             QMessageBox.critical(self, "Could not save project", str(error))
             return False
 
@@ -491,6 +495,8 @@ class MainWindow(QMainWindow):
             return
         try:
             project = self.project_service.open(path)
+            if project.project_name.strip().casefold() in {"", "untitled story"}:
+                project.project_name = Path(path).stem
             self.project = project
             self.editing = StoryEditingService(project, self.project_service)
             self._has_unpersisted_changes = False
