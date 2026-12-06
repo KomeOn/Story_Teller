@@ -216,26 +216,43 @@ The recommendation was to investigate whether Story Teller's integrated writing 
 
 The estimates are approximate and may overlap. The overall initial prototype estimate is around 3–6 weeks for one developer, depending on UI complexity and available time.
 
-## 16. Immediate next actions
+## 16. Current next actions
 
-1. Implement `domain/models.py`.
-2. Implement `domain/diversion_service.py`.
-3. Write tests for independent main and diversion sequences.
-4. Create a sample story containing three main scenes and three diversion scenes.
-5. Add SQLite persistence once the domain tests pass.
-6. Build the PySide6 interface around the tested model.
-7. Validate the workflow with writers before expanding the feature set.
+The domain model, diversion services, SQLite persistence, sample project,
+PySide6 interface, integrated editor, exports, and native project archive are
+implemented. The current release-readiness work is:
+
+1. Conduct five writer sessions using
+   `docs/usability/milestone-5-test-plan.md` and record actual results in
+   `docs/usability/milestone-5-findings.md`.
+2. Prioritize and implement usability changes based on observed issues, then
+   repeat the relevant parts of the workflow to confirm the fixes.
+3. Review the portable Windows build and user-facing setup instructions as
+   part of preparing a usable prototype handoff.
+4. Revisit scope decisions only after usability evidence is available; do not
+   treat the usability target as proof of market demand.
 
 ## 17. Outstanding decisions
 
-1. Development operating system: Windows, Linux, or macOS has not yet been confirmed.
-2. Branching inside diversions: The initial recommendation is to keep each diversion linear and defer alternative outcomes.
-3. Editor sophistication: Start with a basic editor, then determine which long-form writing features are essential.
-4. Import priorities: Decide which existing writing applications and formats to support first.
-5. Cloud strategy: Determine which cloud-storage providers matter after the local MVP works.
-6. Commercial validation: Interview writers and test the prototype before deciding whether to pursue a broader product launch.
+1. **Development platform:** The current prototype and portable packaging target Windows.
+   Linux and macOS builds have not been established.
+2. **Branching inside diversions:** The MVP keeps diversions linear; alternative
+   outcomes remain deferred.
+3. **Editor sophistication:** The current editor is a plain-text MVP with
+   structured dialogue and action directions. Writer feedback should guide any
+   long-form writing enhancements.
+4. **Third-party import:** No manuscript import workflow is implemented.
+   Decide which formats matter after observing the target writers' workflows.
+5. **Cloud and collaboration:** Cloud sync, accounts, and real-time
+   collaboration remain deferred; first establish the needs that would justify
+   them.
+6. **Commercial validation:** Usability sessions evaluate whether people can
+   use the prototype. Separate interviews and willingness-to-adopt research
+   would be needed before making a commercial decision.
 
-The domain prototype, persistence layer, and graph/outline milestones are complete. The integrated editor milestone is tracked below.
+The domain, persistence, graph/outline, integrated editor, export, archive, and
+Windows packaging work is implemented. Milestone 5 remains open for the real
+writer sessions and resulting follow-up work.
 
 ## 18. Milestone 3 acceptance criteria — Graph and outline
 
