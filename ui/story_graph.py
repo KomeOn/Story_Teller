@@ -22,9 +22,11 @@ Example::
 
 from __future__ import annotations
 
+import json
 from math import atan2, cos, sin
+from urllib.parse import quote
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QSettings, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QGraphicsItem,
@@ -33,6 +35,7 @@ from PySide6.QtWidgets import (
     QGraphicsPolygonItem,
     QGraphicsScene,
     QGraphicsView,
+    QColorDialog,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -150,6 +153,11 @@ class StoryGraphPane(QWidget):
     def __init__(self, project: StoryProject, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.project = project
+        self._settings = QSettings("Story Teller", "Story Teller")
+        self._arc_colours_key = (
+            "graph/arc_colours/" + quote(str(project.project_id), safe="")
+        )
+        self._arc_colours = self._load_arc_colours()
         # A scene can appear in more than one arc. Keep every visual occurrence
         # under the same stable scene ID so selection still targets one scene.
         self._nodes_by_scene_id: dict[str, list[StoryNode]] = {}
@@ -161,6 +169,7 @@ class StoryGraphPane(QWidget):
         self._lane_visible: dict[str, bool] = {}
         self._collapsed_lanes: set[str] = set()
         self._relationship_items: list[tuple[QGraphicsItem, tuple[str, ...]]] = []
+        self.orientation = "horizontal"
         self._build_ui()
         self._build_graph()
 
@@ -200,6 +209,11 @@ class StoryGraphPane(QWidget):
         self.fit_button.setToolTip("Fit the complete story map")
         self.fit_button.clicked.connect(self.fit_graph)
         header.addWidget(self.fit_button)
+        self.orientation_button = QToolButton()
+        self.orientation_button.setText("Layout ▾")
+        self.orientation_button.setToolTip("Choose horizontal, vertical, or tree layout")
+        self.orientation_button.clicked.connect(self._show_orientation_menu)
+        header.addWidget(self.orientation_button)
         self.lanes_button = QToolButton()
         self.lanes_button.setText("Arcs ▾")
         self.lanes_button.setToolTip("Show, hide, or collapse story arcs")
@@ -226,36 +240,95 @@ class StoryGraphPane(QWidget):
 
     def _build_graph(self) -> None:
         """Render each arc in its own lane, preserving its stored scene order."""
-        main_colour = "#397fd4"
-        diversion_colour = "#a66be8"
         scenes = {scene.scenes_id: scene for scene in self.project.scenes}
         arcs_by_id = {arc.arcs_id: arc for arc in self.project.arcs}
+        arc_colours = {
+            arc.arcs_id: self._arc_colour(arc) for arc in self.project.arcs
+        }
         node_positions: dict[tuple[str, str], StoryNode] = {}
         main_arcs = [arc for arc in self.project.arcs if arc.arc_type is ArcType.MAIN]
         diversion_arcs = [arc for arc in self.project.arcs if arc.arc_type is ArcType.DIVERSION]
         ordered_arcs = main_arcs + diversion_arcs
         assigned_scene_ids: set[str] = set()
 
+        lane_step = 170 if self.orientation == "horizontal" else 260
+        node_step = 230 if self.orientation == "horizontal" else 128
+        tree_center_x = 260
+        tree_origins: dict[str, tuple[int, int]] = {}
+        if self.orientation == "tree":
+            main_arc = main_arcs[0] if main_arcs else None
+            tree_origins.update(
+                {arc.arcs_id: (tree_center_x, 42) for arc in main_arcs}
+            )
+            entry_indices: dict[str, int] = {}
+            for arc in diversion_arcs:
+                link = next(
+                    (item for item in self.project.diversion_links
+                     if item.destination_arc_id == arc.arcs_id),
+                    None,
+                )
+                entry_index = 0
+                if main_arc is not None and link is not None:
+                    try:
+                        entry_index = main_arc.scene_ids_in_order.index(link.entry_scene_id)
+                    except ValueError:
+                        pass
+                entry_indices[arc.arcs_id] = entry_index
+            tree_diversions = sorted(
+                enumerate(diversion_arcs),
+                key=lambda pair: (entry_indices[pair[1].arcs_id], pair[0]),
+            )
+            for branch_index, (_project_index, arc) in enumerate(tree_diversions):
+                side = -1 if branch_index % 2 == 0 else 1
+                side_column = branch_index // 2 + 1
+                x = tree_center_x + side * lane_step * side_column
+                tree_origins[arc.arcs_id] = (
+                    x,
+                    42 + (entry_indices[arc.arcs_id] + 1) * 150,
+                )
+
         for lane_index, arc in enumerate(ordered_arcs):
-            is_diversion = arc.arc_type is ArcType.DIVERSION
-            colour = diversion_colour if is_diversion else main_colour
-            y = 72 + lane_index * 170
+            colour = arc_colours[arc.arcs_id]
+            if self.orientation == "horizontal":
+                lane_x, lane_y = 0, 72 + lane_index * lane_step
+            elif self.orientation == "tree":
+                lane_x, lane_y = tree_origins.get(arc.arcs_id, (tree_center_x, 42))
+            else:
+                lane_x, lane_y = lane_index * lane_step, 42
             # Keep the first occurrence so malformed persisted orders do not
             # create duplicate cards or sequence edges within this lane.
             ordered_scene_ids = list(dict.fromkeys(arc.scene_ids_in_order))
             valid_scene_ids = [scene_id for scene_id in ordered_scene_ids if scene_id in scenes]
-            self._add_lane_header(arc.arcs_id, arc.arcs_name, len(valid_scene_ids), colour, y)
+            self._add_lane_header(
+                arc.arcs_id,
+                arc.arcs_name,
+                len(valid_scene_ids),
+                colour,
+                lane_y,
+                lane_x,
+            )
             previous = None
             for position, scene_id in enumerate(valid_scene_ids):
                 scene = scenes.get(scene_id)
                 assigned_scene_ids.add(scene_id)
+                node_x = position * node_step if self.orientation == "horizontal" else lane_x
+                arc_node_step = (
+                    150
+                    if self.orientation == "tree"
+                    else node_step
+                )
+                node_y = (
+                    lane_y
+                    if self.orientation == "horizontal"
+                    else lane_y + position * arc_node_step
+                )
                 node = self._add_node(
                     scene_id,
                     arc.arcs_id,
                     scene.scenes_name,
                     scene.scenes_description or arc.arcs_name,
-                    position * 230,
-                    y,
+                    node_x,
+                    node_y,
                     colour,
                 )
                 node_positions[(arc.arcs_id, scene_id)] = node
@@ -265,7 +338,7 @@ class StoryGraphPane(QWidget):
             if not valid_scene_ids:
                 empty_label = self.scene.addText("No scenes in this arc")
                 empty_label.setDefaultTextColor(QColor("#8e98a7"))
-                empty_label.setPos(0, y + 18)
+                empty_label.setPos(lane_x, lane_y + 18)
                 empty_label.setZValue(1)
                 self._register_lane_item(arc.arcs_id, empty_label)
 
@@ -275,22 +348,31 @@ class StoryGraphPane(QWidget):
         ]
         if unassigned_scenes:
             lane_index = len(ordered_arcs)
-            y = 72 + lane_index * 170
+            if self.orientation == "horizontal":
+                lane_x, lane_y = 0, 72 + lane_index * lane_step
+            elif self.orientation == "tree":
+                lane_x = max([tree_center_x, *(x for x, _ in tree_origins.values())]) + lane_step
+                lane_y = 42
+            else:
+                lane_x, lane_y = lane_index * lane_step, 42
             self._add_lane_header(
                 self.UNASSIGNED_LANE_ID,
                 "Unassigned scenes",
                 len(unassigned_scenes),
                 "#aeb8c6",
-                y,
+                lane_y,
+                lane_x,
             )
             for position, scene in enumerate(unassigned_scenes):
+                node_x = position * node_step if self.orientation == "horizontal" else lane_x
+                node_y = lane_y if self.orientation == "horizontal" else lane_y + position * node_step
                 self._add_node(
                     scene.scenes_id,
                     self.UNASSIGNED_LANE_ID,
                     scene.scenes_name,
                     scene.scenes_description,
-                    position * 230,
-                    y,
+                    node_x,
+                    node_y,
                     "#8e98a7",
                 )
 
@@ -317,7 +399,7 @@ class StoryGraphPane(QWidget):
                 self._add_edge(
                     entry,
                     first,
-                    diversion_colour,
+                    arc_colours[destination_arc.arcs_id],
                     "diverges",
                     "diverges",
                     route_offset,
@@ -329,7 +411,7 @@ class StoryGraphPane(QWidget):
                     self._add_edge(
                         last,
                         target,
-                        "#d39cff",
+                        arc_colours[destination_arc.arcs_id],
                         "returns",
                         "returns",
                         route_offset,
@@ -370,14 +452,16 @@ class StoryGraphPane(QWidget):
         self._register_lane_item(arc_id, node)
         return node
 
-    def _add_lane_header(self, lane_id: str, name: str, scene_count: int, colour: str, y: int) -> None:
+    def _add_lane_header(
+        self, lane_id: str, name: str, scene_count: int, colour: str, y: int, x: int = 0
+    ) -> None:
         header = self.scene.addText(f"{name}  ·  {scene_count} scene{'s' if scene_count != 1 else ''}")
         header.setDefaultTextColor(QColor(colour))
         font = QFont()
         font.setPointSize(9)
         font.setBold(True)
         header.setFont(font)
-        header.setPos(0, y - 35)
+        header.setPos(x, y - 35)
         header.setZValue(1)
         self._lane_headers[lane_id] = header
         self._lane_names[lane_id] = name
@@ -412,9 +496,16 @@ class StoryGraphPane(QWidget):
         """Draw a labeled relationship from the edge of one card to another."""
         start_rect = start.mapRectToScene(start.boundingRect())
         end_rect = end.mapRectToScene(end.boundingRect())
-        same_lane = abs(start_rect.center().y() - end_rect.center().y()) < 1
+        same_row = abs(start_rect.center().y() - end_rect.center().y()) < 1
+        same_column = abs(start_rect.center().x() - end_rect.center().x()) < 1
+        vertical_layout = self.orientation in {"vertical", "tree"}
+        horizontal_sequence = relationship == "sequence" and not vertical_layout
+        vertical_sequence = relationship == "sequence" and vertical_layout
+        same_lane_reference = relationship == "references" and (
+            same_row if not vertical_layout else same_column
+        )
 
-        if relationship == "sequence" or (relationship == "references" and same_lane):
+        if horizontal_sequence or (same_lane_reference and not vertical_layout):
             if end_rect.center().x() >= start_rect.center().x():
                 start_point = QPointF(start_rect.right(), start_rect.center().y())
                 end_point = QPointF(end_rect.left(), end_rect.center().y())
@@ -426,6 +517,42 @@ class StoryGraphPane(QWidget):
             control_offset = max(24, abs(end_point.x() - start_point.x()) * 0.45)
             control_one = QPointF(start_point.x() + direction * control_offset, start_point.y())
             control_two = QPointF(end_point.x() - direction * control_offset, end_point.y())
+        elif vertical_sequence or (same_lane_reference and vertical_layout):
+            if end_rect.center().y() >= start_rect.center().y():
+                start_point = QPointF(start_rect.center().x(), start_rect.bottom())
+                end_point = QPointF(end_rect.center().x(), end_rect.top())
+                direction = 1
+            else:
+                start_point = QPointF(start_rect.center().x(), start_rect.top())
+                end_point = QPointF(end_rect.center().x(), end_rect.bottom())
+                direction = -1
+            control_offset = max(24, abs(end_point.y() - start_point.y()) * 0.45)
+            control_one = QPointF(
+                start_point.x() + route_offset,
+                start_point.y() + direction * control_offset,
+            )
+            control_two = QPointF(
+                end_point.x() + route_offset,
+                end_point.y() - direction * control_offset,
+            )
+        elif vertical_layout and not same_column:
+            if end_rect.center().x() >= start_rect.center().x():
+                start_point = QPointF(start_rect.right(), start_rect.center().y())
+                end_point = QPointF(end_rect.left(), end_rect.center().y())
+                direction = 1
+            else:
+                start_point = QPointF(start_rect.left(), start_rect.center().y())
+                end_point = QPointF(end_rect.right(), end_rect.center().y())
+                direction = -1
+            control_offset = max(24, abs(end_point.x() - start_point.x()) * 0.45)
+            control_one = QPointF(
+                start_point.x() + direction * control_offset,
+                start_point.y() + route_offset,
+            )
+            control_two = QPointF(
+                end_point.x() - direction * control_offset,
+                end_point.y() + route_offset,
+            )
         elif end_rect.center().y() > start_rect.center().y():
             start_point = QPointF(start_rect.center().x(), start_rect.bottom())
             end_point = QPointF(end_rect.center().x(), end_rect.top())
@@ -561,6 +688,18 @@ class StoryGraphPane(QWidget):
         for lane_id, lane_name in self._lane_names.items():
             lane_menu = menu.addMenu(lane_name)
 
+            if lane_id != self.UNASSIGNED_LANE_ID:
+                colour_action = lane_menu.addAction("Change arc color…")
+                colour_action.triggered.connect(
+                    lambda _checked=False, key=lane_id: self._choose_arc_colour(key)
+                )
+                reset_colour = lane_menu.addAction("Reset arc color")
+                reset_colour.setEnabled(lane_id in self._arc_colours)
+                reset_colour.triggered.connect(
+                    lambda _checked=False, key=lane_id: self._reset_arc_colour(key)
+                )
+                lane_menu.addSeparator()
+
             visible_action = lane_menu.addAction("Visible")
             visible_action.setCheckable(True)
             visible_action.setChecked(self._lane_visible.get(lane_id, True))
@@ -576,6 +715,88 @@ class StoryGraphPane(QWidget):
             )
 
         menu.exec(self.lanes_button.mapToGlobal(self.lanes_button.rect().bottomLeft()))
+
+    def _default_arc_colour(self, arc) -> str:
+        """Return the standard accent for an arc type."""
+        return "#a66be8" if arc.arc_type is ArcType.DIVERSION else "#397fd4"
+
+    def _arc_colour(self, arc) -> str:
+        """Return a saved custom arc color or the type's default accent."""
+        return self._arc_colours.get(arc.arcs_id, self._default_arc_colour(arc))
+
+    def _load_arc_colours(self) -> dict[str, str]:
+        """Load valid per-project arc colors from the user's local settings."""
+        stored = self._settings.value(self._arc_colours_key, "{}")
+        try:
+            colours = json.loads(stored) if isinstance(stored, str) else stored
+        except (TypeError, ValueError):
+            return {}
+        if not isinstance(colours, dict):
+            return {}
+        return {
+            str(arc_id): QColor(str(value)).name()
+            for arc_id, value in colours.items()
+            if QColor(str(value)).isValid()
+        }
+
+    def _save_arc_colours(self) -> None:
+        self._settings.setValue(
+            self._arc_colours_key,
+            json.dumps(self._arc_colours, sort_keys=True),
+        )
+
+    def _choose_arc_colour(self, arc_id: str) -> None:
+        """Choose and persist an accent color for one story arc."""
+        arc = next((item for item in self.project.arcs if item.arcs_id == arc_id), None)
+        if arc is None:
+            return
+        colour = QColorDialog.getColor(
+            QColor(self._arc_colour(arc)),
+            self,
+            f"Choose color for {arc.arcs_name}",
+        )
+        if not colour.isValid():
+            return
+        self._arc_colours[arc_id] = colour.name()
+        self._save_arc_colours()
+        self.refresh_project(self._selected_scene_id)
+
+    def _reset_arc_colour(self, arc_id: str) -> None:
+        """Remove a custom accent and restore the arc type's standard color."""
+        if arc_id not in self._arc_colours:
+            return
+        self._arc_colours.pop(arc_id)
+        self._save_arc_colours()
+        self.refresh_project(self._selected_scene_id)
+
+    def _show_orientation_menu(self) -> None:
+        """Let the user choose whether arcs render as rows or columns."""
+        menu = QMenu(self)
+        for value, label in (
+            ("horizontal", "Horizontal — arcs as rows"),
+            ("vertical", "Vertical — arcs as columns"),
+            ("tree", "Tree — first scene is root"),
+        ):
+            action = menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(self.orientation == value)
+            action.triggered.connect(
+                lambda _checked=False, selected=value: self.set_orientation(selected)
+            )
+        menu.exec(
+            self.orientation_button.mapToGlobal(
+                self.orientation_button.rect().bottomLeft()
+            )
+        )
+
+    def set_orientation(self, orientation: str) -> None:
+        """Rebuild the graph in the selected orientation, preserving lane state."""
+        if orientation not in {"horizontal", "vertical", "tree"}:
+            raise ValueError("Orientation must be 'horizontal', 'vertical', or 'tree'")
+        if orientation == self.orientation:
+            return
+        self.orientation = orientation
+        self.refresh_project(self._selected_scene_id)
 
     def _set_all_lanes_collapsed(self, collapsed: bool) -> None:
         self._collapsed_lanes = set(self._lane_names) if collapsed else set()
