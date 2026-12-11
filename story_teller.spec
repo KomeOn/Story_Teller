@@ -3,7 +3,10 @@ a = Analysis(
     ["main.py"],
     pathex=[],
     binaries=[],
-    datas=[("storage/schema.sql", "storage")],
+    datas=[
+        ("storage/schema.sql", "storage"),
+        ("assets/story-teller-logo.png", "assets"),
+    ],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -24,6 +27,7 @@ exe = EXE(
     upx=True,
     console=False,
     disable_windowed_traceback=False,
+    icon="assets/story-teller.ico",
 )
 coll = COLLECT(
     exe,

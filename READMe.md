@@ -1,5 +1,7 @@
 # Story Teller
 
+<p align="center"><img src="assets/story-teller-logo.png" width="160" alt="Story Teller logo"></p>
+
 Story Teller is a desktop-first writing and narrative-planning prototype. It
 combines a scene outline, an integrated prose editor, and a graph view for a
 main story and its parallel diversion arcs.
