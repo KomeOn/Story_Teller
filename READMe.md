@@ -33,6 +33,15 @@ runtime and the database schema. The app stores project files wherever you
 choose to save them, so back up those `.storydb` files separately. The build
 must be produced on Windows for Windows computers.
 
+## Build a Windows installer
+
+First build the portable folder above. Install Inno Setup from the
+[official downloads page](https://jrsoftware.org/isdl.php), open
+`installer.iss` in Inno Setup Compiler, and choose **Build > Compile**. The
+installer will be written to `dist\installer`. This first installer targets
+x64 Windows; Windows on Arm can run it through x64 emulation. A native ARM64
+installer requires a separate ARM64 application build.
+
 The application opens a blank **Untitled Story** with an empty Main story arc.
 Use **File > New project** to start another blank story. To open the built-in
 `The Ashen City` example, choose **Settings > Load example project now**. You
